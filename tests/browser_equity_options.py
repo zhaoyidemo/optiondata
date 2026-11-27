@@ -1,16 +1,29 @@
-"""Opt-in live smoke test: start Flask on port 5086, then run this script.
+"""Opt-in browser smoke test against the local Flask app on port 5086.
 
-Requires Playwright and its Chromium browser; public Binance quotes are read.
-No brokerage login or trading actions. Screenshots go to the system temp folder.
+Uses public Binance stock/ETF quotes. Screenshots go to the system temp folder.
 """
 from pathlib import Path
 from tempfile import gettempdir
+from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import expect, sync_playwright
 
 
-def loaded(page):
-    page.wait_for_function("document.querySelector('#contractCount').textContent !== '—'", timeout=60000)
+def results(page):
+    page.locator("#rows tr").first.wait_for(timeout=120_000)
+
+
+def finished(page):
+    page.wait_for_function("document.querySelector('#refresh').disabled === false", timeout=300_000)
+
+
+def select_stock(page, symbol, asset_type="STOCK"):
+    page.locator("#chooseStock").click()
+    page.locator("#assetType").select_option(asset_type)
+    page.locator("#search").fill(symbol)
+    page.locator(f'[data-stock="{symbol}"]').click()
+    expect(page.locator("#stockTitle")).to_have_text(symbol)
+    results(page)
 
 
 with sync_playwright() as p:
@@ -18,56 +31,81 @@ with sync_playwright() as p:
     page = browser.new_page(viewport={"width": 1440, "height": 1000})
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
+
+    # Drop one series. Successful quotes must stay visible and only the failed
+    # series should be requested again when the user retries.
+    blocked = {}
+    chain_requests = []
+
+    def intercept(route):
+        query = parse_qs(urlparse(route.request.url).query)
+        chain = (query["expiration"][0], query["root"][0])
+        chain_requests.append(chain)
+        if not blocked:
+            blocked["chain"] = chain
+            route.fulfill(status=502, json={"ok": False, "error": "行情读取失败"})
+        else:
+            route.continue_()
+
+    page.route("**/api/stock-options/chain?*", intercept)
     page.goto("http://127.0.0.1:5086/stock-options")
-    page.wait_for_load_state("networkidle")
-    page.wait_for_selector("#rows tr", timeout=60000)
-    assert "股票" in page.locator("#catalogCount").inner_text()
-    page.locator("#strategy").select_option("CALL")
-    assert "股市值" in page.locator("#rows tr").first.inner_text()
-    page.locator("#rows button").first.click()
-    page.wait_for_function("document.querySelector('#contractCheck') && !document.querySelector('#contractCheck').textContent.includes('正在')", timeout=30000)
-    assert "标准股票交割" in page.locator("#contractCheck").inner_text()
-    assert "被行权总收益率" in page.locator("#detailBody").inner_text()
-    page.locator("#closeDetail").click()
-    page.locator("#fee").fill("")
-    assert page.locator("#rows tr").count() == 0
-    assert "有效" in page.locator("#empty").inner_text()
-    page.locator("#fee").fill("0.60")
-    page.locator("#search").fill("AAPL")
-    page.locator('[data-stock="AAPL"]').click()
-    loaded(page)
-    assert page.locator("#stockTitle").inner_text() == "AAPL"
-    page.locator("#favorite").click()
-    assert page.locator("#favorite").get_attribute("aria-pressed") == "true"
-    page.reload()
-    page.wait_for_selector("#rows tr", timeout=60000)
-    assert page.locator("#stockTitle").inner_text() == "AAPL"
-    assert page.locator("#favorite").get_attribute("aria-pressed") == "true"
-    page.locator("#assetType").select_option("ETF")
-    page.locator("#search").fill("SPY")
-    page.locator('[data-stock="SPY"]').click()
-    loaded(page)
-    assert page.locator("#stockTitle").inner_text() == "SPY"
-    page.locator("#sort").select_option("apr")
-    page.locator("#expiration").select_option("0")
-    loaded(page)
-    assert page.locator("#rows tr").count() > 0
-    # Failed refresh must clear the previous quotes and permit retry.
-    pattern = "**/api/stock-options/chain?*"
-    page.route(pattern, lambda route: route.fulfill(status=502, json={"ok": False, "error": "行情读取失败，请稍后重试。"}))
-    page.locator("#refresh").click()
-    expect(page.locator("#status")).to_have_class("notice error")
-    assert page.locator("#rows tr").count() == 0
-    assert page.locator("#refresh").is_enabled()
-    page.unroute(pattern)
-    page.locator("#refresh").click()
-    page.wait_for_selector("#rows tr", timeout=60000)
-    for width, height, name in [(390, 844, "mobile"), (1440, 1000, "desktop")]:
+    results(page)
+    finished(page)
+    expect(page.locator("#status")).to_contain_text("1 个读取失败")
+    requests_before_retry = len(chain_requests)
+    page.locator("#retryFailed").click()
+    finished(page)
+    assert chain_requests[requests_before_retry:] == [blocked["chain"]]
+    expect(page.locator("#retryFailed")).to_be_hidden()
+    assert page.locator("#sort").input_value() == "apr"
+    assert page.locator("#expiration").input_value() == "all"
+    aprs = [float(s.strip("%")) for s in page.locator(".apr").all_text_contents() if s != "—"]
+    assert aprs and aprs == sorted(aprs, reverse=True)
+
+    for width, height, name in [(375, 812, "mobile"), (1440, 1000, "desktop")]:
         page.set_viewport_size({"width": width, "height": height})
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-        path = Path(gettempdir()) / f"optiondata-stocks-{name}.png"
-        page.screenshot(path=str(path), full_page=True)
-        print(path)
+        boxes = page.locator("#rows tr").first.locator("td").evaluate_all(
+            "cells => cells.slice(0,4).map(cell => cell.getBoundingClientRect().toJSON())"
+        )
+        assert all(0 <= box["left"] < box["right"] <= width and box["bottom"] <= height for box in boxes)
+        page.screenshot(path=str(Path(gettempdir()) / f"optiondata-stocks-{name}.png"))
+
+    page.locator('[data-strategy="CALL"]').click()
+    expect(page.locator("#rows tr").first).to_contain_text("股市值")
+    page.locator("#rows button").first.click()
+    expect(page.locator("#contractCheck")).to_contain_text("标准股票交割", timeout=60_000)
+    expect(page.locator("#detailBody")).to_contain_text("被行权总收益率")
+    page.locator("#closeDetail").click()
+
+    page.locator(".filters summary").click()
+    page.locator("#fee").fill("")
+    expect(page.locator("#rows tr")).to_have_count(0)
+    expect(page.locator("#empty")).to_contain_text("有效")
+    page.locator("#fee").fill("0.60")
+    expiry = page.locator("#expiration option").nth(2).get_attribute("value")
+    page.locator("#expiration").select_option(expiry)
+    results(page)
+    assert all(expiry.split("/")[0] in s for s in page.locator("#rows tr td:nth-child(3)").all_text_contents())
+    page.locator("#expiration").select_option("all")
+    page.locator(".filters summary").click()
+    page.locator("#term").select_option("month")
+    results(page)
+    for text in page.locator("#rows td:nth-child(3) span").all_text_contents():
+        assert 7 <= float(text.split()[0]) <= 30
+    page.locator("#term").select_option("all")
+
+    select_stock(page, "AAPL")
+    page.locator("#favorite").click()
+    expect(page.locator("#favorite")).to_have_attribute("aria-pressed", "true")
+    page.reload()
+    results(page)
+    expect(page.locator("#stockTitle")).to_have_text("AAPL")
+    expect(page.locator("#favorite")).to_have_attribute("aria-pressed", "true")
+    select_stock(page, "SPY", "ETF")
+    assert all(symbol.startswith("SPY") for symbol in page.locator("#rows [data-detail]").evaluate_all(
+        "buttons => buttons.map(b => b.dataset.detail)"
+    ))
     assert not errors, errors
-    print("PASS: live stock/ETF navigation, CALL details, fee validation, favorites, expiry, error/retry, responsive layout; no JS errors")
+    print("PASS: live cross-expiry ranking, selective retry, responsive columns, filters, details, favorites and stock/ETF navigation")
     browser.close()

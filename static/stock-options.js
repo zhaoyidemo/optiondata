@@ -5,14 +5,17 @@ const money = value => Number.isFinite(value) ? '$' + value.toLocaleString('en-U
 const pct = value => Number.isFinite(value) ? (value * 100).toFixed(2) + '%' : '—';
 const num = value => Number.isFinite(value) ? value.toLocaleString('en-US',{maximumFractionDigits:2}) : '—';
 const PAGE_SIZE = 25, STOCK_PAGE_SIZE = 12;
-let stocks = [], selected = 'MSTR', info = null, data = null, selectionVersion = 0, chainVersion = 0, detailVersion = 0;
-let stockPage = 0, page = 0, view = [], busy = false;
+let stocks = [], selected = 'MSTR', strategy = 'PUT', ranking = null, detailVersion = 0;
+let stockPage = 0, page = 0, view = [];
 let favorites;
 try { const saved = JSON.parse(localStorage.getItem('equityFavorites') || '["MSTR"]'); favorites = new Set(Array.isArray(saved) ? saved.filter(x=>typeof x==='string') : ['MSTR']); }
 catch { favorites = new Set(['MSTR']); }
 
-async function api(action, params = {}) {
+async function api(action, params = {}, signal) {
   const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener('abort', cancel, {once:true});
   const timeout = setTimeout(() => controller.abort(), 60000);
   try {
     const response = await fetch('/api/stock-options/' + action + '?' + new URLSearchParams(params), {signal:controller.signal});
@@ -22,12 +25,12 @@ async function api(action, params = {}) {
   } catch (error) {
     if (error.name === 'AbortError') throw new Error('读取行情超时，请点击刷新重试。');
     throw error;
-  } finally { clearTimeout(timeout); }
+  } finally { clearTimeout(timeout); signal?.removeEventListener('abort', cancel); }
 }
 
 function status(message, error = false) {
   $('status').textContent = message;
-  $('status').className = 'notice' + (error ? ' error' : '');
+  $('status').className = error ? 'error' : '';
 }
 
 function renderStocks() {
@@ -42,7 +45,8 @@ function renderStocks() {
     .map(s => `<button class="stock-item" data-stock="${esc(s.symbol)}" aria-pressed="${selected===s.symbol}"><strong>${esc(s.symbol)}${favorites.has(s.symbol)?' · 已关注':''}</strong><span>${esc(s.name)}</span></button>`).join('') || '<p class="muted small">没有匹配的股票，可修改搜索或筛选条件。</p>';
   $('stockPage').textContent = `${stockPage+1} / ${pages} · ${filtered.length} 项`;
   $('stockPrev').disabled = stockPage === 0; $('stockNext').disabled = stockPage >= pages - 1;
-  $('favorite').textContent = favorites.has(selected) ? '已关注 · 取消' : '关注';
+  $('favorite').textContent = favorites.has(selected) ? '已关注' : '关注';
+  $('favorite').title = favorites.has(selected) ? '取消关注 ' + selected : '关注 ' + selected;
   $('favorite').setAttribute('aria-pressed', String(favorites.has(selected)));
 }
 
@@ -53,110 +57,219 @@ async function loadCatalog() {
     stocks = result.symbols;
     $('catalogCount').textContent = `${stocks.filter(x=>x.type==='STOCK').length} 只股票 · ${stocks.filter(x=>x.type==='ETF').length} 只 ETF`;
     renderStocks();
-    if (!info && stocks.length) {
+    if (!stocks.length) status('目录当前没有可用期权标的。');
+    if (!ranking && stocks.length) {
       const requested = new URLSearchParams(location.search).get('symbol');
       await selectStock(stocks.some(x=>x.symbol===requested)?requested:stocks.some(x=>x.symbol==='MSTR')?'MSTR':stocks[0].symbol);
     }
-  } catch (error) { $('catalogCount').textContent = '目录加载失败，请点击重试。'; status(error.message, true); }
+  } catch (error) { $('catalogCount').textContent = '目录加载失败，请重载目录。'; if (!ranking) status(error.message, true); }
   finally { $('retryCatalog').disabled = false; }
 }
 
-function resetData() {
-  data = null; page = 0; renderRows();
-  $('spot').textContent = '—'; $('contractCount').textContent = '—'; $('fetchedAt').textContent = '—'; $('market').textContent = '';
+function seriesKey(expiry) {
+  return expiry.expirationDate + '/' + expiry.rootSymbol;
 }
 
-async function selectStock(symbol) {
-  const version = ++selectionVersion; ++chainVersion;
-  selected = symbol; info = null; busy = true; resetData();
-  $('detail').close(); ++detailVersion;
-  const stock = stocks.find(s=>s.symbol===symbol);
-  if (stock && $('assetType').value !== 'ALL' && $('assetType').value !== stock.type) $('assetType').value = stock.type;
-  $('stockTitle').textContent = symbol; $('stockName').textContent = stock?.name || '';
-  $('official').href = 'https://www.binance.com/en/stocks/options/' + encodeURIComponent(stock?.assetCode || 'EQ_'+symbol);
-  $('expiration').disabled = true; $('expiration').innerHTML = '<option>加载中…</option>';
-  $('refresh').disabled = true; renderStocks();
-  history.replaceState(null,'','/stock-options?symbol='+encodeURIComponent(symbol));
-  status('正在读取 ' + symbol + ' 的到期日…');
+async function selectStock(symbol, keepExpiry = false) {
+  const previousExpiry = keepExpiry ? $('expiration').value : 'all';
+  ranking?.controller.abort();
+  const run = {
+    controller: new AbortController(), expirations: [], chains: new Map(),
+    failures: new Map(), overview: null, loading: true, error: ''
+  };
+  ranking = run;
+  selected = symbol;
+  page = 0;
+  ++detailVersion;
+  $('detail').close();
+  $('catalogDialog').close();
+  const stock = stocks.find(item => item.symbol === symbol);
+  if (stock && $('assetType').value !== 'ALL') $('assetType').value = stock.type;
+  $('stockTitle').textContent = symbol;
+  $('stockName').textContent = stock?.name || '';
+  $('chooseStock').setAttribute('aria-label', symbol + '，选择股票');
+  $('official').href = 'https://www.binance.com/en/stocks/options/' + encodeURIComponent(stock?.assetCode || 'EQ_' + symbol);
+  history.replaceState(null, '', '/stock-options?symbol=' + encodeURIComponent(symbol));
+  $('expiration').disabled = true;
+  $('expiration').innerHTML = '<option value="all">全部到期日</option>';
+  $('spot').textContent = '—';
+  $('market').textContent = '';
+  $('fetchedAt').textContent = '';
+  renderStocks();
+  renderRanking();
   try {
-    const result = await api('overview',{symbol});
-    if (version !== selectionVersion) return;
-    info = result;
-    $('expiration').innerHTML = result.expirations.map((e,i)=>`<option value="${i}">${esc(e.expirationDate)}${e.rootSymbol!==symbol?' · 调整系列 '+esc(e.rootSymbol):''}</option>`).join('');
-    if (!result.expirations.length) {
-      $('expiration').innerHTML = '<option>暂无可用到期日</option>';
-      status('币安目录支持该股票期权，但当前未返回可用到期日。'); return;
+    const info = await api('overview', {symbol}, run.controller.signal);
+    if (ranking !== run) return;
+    run.overview = info;
+    run.expirations = Array.from(new Map(info.expirations.map(e => [seriesKey(e), e])).values())
+      .sort((a, b) => a.expirationDate.localeCompare(b.expirationDate));
+    $('spot').textContent = money(info.price);
+    for (const expiry of run.expirations) {
+      const adjusted = expiry.rootSymbol !== symbol ? ' · ' + expiry.rootSymbol : '';
+      $('expiration').add(new Option(expiry.expirationDate + adjusted, seriesKey(expiry)));
     }
-    // Prefer the next expiry over same-day expiry; user can still inspect either.
-    const todayET = new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-    const next = result.expirations.findIndex(e=>e.expirationDate>todayET && e.rootSymbol===symbol);
-    $('expiration').value = String(next >= 0 ? next : 0);
-    $('expiration').disabled = false;
-    await loadChain(version);
-  } catch (error) { if (version === selectionVersion) { $('expiration').innerHTML='<option>加载失败</option>'; status(error.message,true); } }
-  finally { if (version === selectionVersion) { busy=false; $('refresh').disabled=false; } }
+    if (run.expirations.some(e => seriesKey(e) === previousExpiry)) $('expiration').value = previousExpiry;
+    $('expiration').disabled = !run.expirations.length;
+    await loadExpirations(run, run.expirations);
+  } catch (error) {
+    if (ranking !== run) return;
+    run.error = error.message;
+    run.loading = false;
+    renderRanking();
+  }
 }
 
-async function loadChain(selection = selectionVersion) {
-  const expiry = info?.expirations[Number($('expiration').value)];
-  if (!expiry) return;
-  const version = ++chainVersion; busy=true; resetData();
-  $('detail').close(); ++detailVersion;
-  $('refresh').disabled = true; status('正在读取合约与买卖报价…');
-  try {
-    const result = await api('chain',{symbol:selected,expiration:expiry.expirationDate,root:expiry.rootSymbol});
-    if (selection !== selectionVersion || version !== chainVersion) return;
-    data = result;
-    $('spot').textContent = money(result.price); $('contractCount').textContent = num(result.rows.length);
-    $('fetchedAt').textContent = new Date(result.fetchedAt).toLocaleString('zh-CN',{hour12:false});
-    const phase = result.market.phase;
-    $('market').textContent = phase === 'MARKET_OPEN'
-      ? '美股常规交易时段。接口未提供报价时间，成交价格以币安订单预览为准。'
-      : phase === 'UNKNOWN' ? '交易时段暂无法确认。以下为报价快照，不能确认当前可成交。'
-      : '当前非美股常规交易时段：报价可能来自上一交易日，不能视为当前可成交价格。';
-    status(result.missingCount ? `${result.missingCount} 个合约缺少报价，已标记且不计算收益。` : '行情已读取。按买一价估算每张权利金，报价缓存 30 秒。');
-    renderRows();
-  } catch (error) { if (selection===selectionVersion && version===chainVersion) { resetData(); status(error.message,true); } }
-  finally { if (selection===selectionVersion && version===chainVersion) { busy=false; $('refresh').disabled=false; } }
+async function loadExpirations(run, expirations) {
+  const todayET = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date());
+  // Start with one later-dated standard series for APR, then cover nearby expiries.
+  const queue = expirations.slice();
+  const first = queue.findIndex(e => e.rootSymbol === selected && e.expirationDate > todayET);
+  if (first > 0) queue.unshift(queue.splice(first, 1)[0]);
+  run.loading = true;
+  renderRanking();
+  async function worker() {
+    while (ranking === run && queue.length) {
+      // Load an explicitly selected series first, including changes made while the list is loading.
+      const index = queue.findIndex(e => seriesKey(e) === $('expiration').value);
+      const [expiry] = queue.splice(Math.max(0, index), 1);
+      const key = seriesKey(expiry);
+      try {
+        const result = await api('chain', {
+          symbol: selected, expiration: expiry.expirationDate, root: expiry.rootSymbol
+        }, run.controller.signal);
+        if (ranking !== run) return;
+        run.chains.set(key, result);
+        run.failures.delete(key);
+      } catch (error) {
+        if (ranking !== run) return;
+        run.failures.set(key, error.message);
+      }
+      renderRanking();
+    }
+  }
+  await Promise.all([worker(), worker()]);
+  if (ranking !== run) return;
+  run.loading = false;
+  renderRanking();
+}
+
+function renderRanking() {
+  const run = ranking;
+  if (!run) return;
+  const total = run.expirations.length;
+  const failed = run.failures.size;
+  const loaded = run.chains.size;
+  let message = '正在读取到期日…';
+  if (run.error) message = run.error;
+  else if (total) {
+    message = '已载入 ' + loaded + '/' + total + ' 个到期系列';
+    if (run.loading) message += ' · 正在更新排行…';
+    else if (failed) message += ' · ' + failed + ' 个读取失败';
+    const missing = Array.from(run.chains.values()).reduce((sum, chain) => sum + chain.missingCount, 0);
+    if (missing) message += ' · ' + missing + ' 份合约缺报价';
+  } else if (!run.loading) message = '当前标的暂无可用到期日。';
+  status(message, !!run.error || (!run.loading && failed > 0));
+  $('retryFailed').hidden = run.loading || !failed;
+  $('refresh').disabled = run.loading;
+
+  if (loaded) {
+    const chains = Array.from(run.chains.values());
+    const newest = chains.reduce((a, b) => a.fetchedAt >= b.fetchedAt ? a : b);
+    const earliest = Math.min(...chains.map(c => c.fetchedAt));
+    const time = ms => new Date(ms).toLocaleTimeString('zh-CN', {hour12:false});
+    const start = time(earliest), end = time(newest.fetchedAt);
+    $('fetchedAt').textContent = '本地读取 ' + (start === end ? end : start + '–' + end);
+    const phase = newest.market.phase;
+    $('market').textContent = phase === 'MARKET_OPEN' ? '常规交易时段 ·' :
+      phase === 'UNKNOWN' ? '交易时段未知 · 报价快照 ·' : '非交易时段 · 报价快照 ·';
+  }
+  renderRows();
+}
+
+function inTerm(days, term) {
+  if (term === 'all') return true;
+  if (days === null || days <= 0) return false;
+  if (term === 'week') return days <= 7;
+  if (term === 'month') return days > 7 && days <= 30;
+  return days > 30;
 }
 
 function renderRows() {
-  const feeText = $('fee').value.trim(), fee = feeText === '' ? NaN : Number(feeText);
+  const fee = $('fee').valueAsNumber;
   const feeValid = Number.isFinite(fee) && fee >= 0;
-  $('fee').setCustomValidity(feeValid?'':'请输入不小于 0 的费用。');
-  $('fee').setAttribute('aria-invalid',String(!feeValid));
+  $('fee').setCustomValidity(feeValid ? '' : '请输入不小于 0 的费用。');
+  $('fee').setAttribute('aria-invalid', String(!feeValid));
+  const term = $('term').value, expiry = $('expiration').value;
   const now = Date.now();
-  view = (data?.rows || []).filter(r=>r.type===$('strategy').value)
-    .map(r=>({...r,calc:EquityMath.calculate(r,data.price,fee,now)}))
-    .filter(r=>(!$('otmOnly').checked || r.calc.otm>0) && (!$('bidOnly').checked || r.calc.eligible));
+  view = [];
+  if (ranking && feeValid) {
+    for (const [key, chain] of ranking.chains) {
+      if (expiry !== 'all' && key !== expiry) continue;
+      for (const row of chain.rows) {
+        if (row.type !== strategy) continue;
+        const calc = EquityMath.calculate(row, ranking.overview.price, fee, now);
+        if (!inTerm(calc.days, term) || ($('otmOnly').checked && !(calc.otm > 0)) ||
+            ($('bidOnly').checked && !calc.eligible)) continue;
+        view.push({...row, calc, expiration: chain.expiration});
+      }
+    }
+  }
   const sort = $('sort').value;
-  view.sort((a,b)=>{
-    const distance = Math.abs(a.calc.otm??Infinity)-Math.abs(b.calc.otm??Infinity);
-    if (sort==='strike') return (a.strike??Infinity)-(b.strike??Infinity);
-    if (sort==='distance') return distance;
-    return ((b.calc[sort]??-Infinity)-(a.calc[sort]??-Infinity)) || distance;
+  view.sort((a, b) => {
+    const distance = Math.abs(a.calc.otm ?? Infinity) - Math.abs(b.calc.otm ?? Infinity);
+    if (sort === 'distance') return distance || a.expiration.localeCompare(b.expiration);
+    if (sort === 'strike') return (a.strike ?? Infinity) - (b.strike ?? Infinity) || a.expiration.localeCompare(b.expiration);
+    return ((b.calc[sort] ?? -Infinity) - (a.calc[sort] ?? -Infinity)) ||
+      distance || a.expiration.localeCompare(b.expiration) || a.symbol.localeCompare(b.symbol);
   });
-  const pages = Math.max(1,Math.ceil(view.length/PAGE_SIZE)); page=Math.min(page,pages-1);
-  $('rows').innerHTML=view.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE).map(r=>{
-    const c=r.calc;
-    return `<tr><td><strong>${money(r.strike)}</strong><span>${pct(c.otm)} ${c.otm>0?'虚值':c.otm===0?'平值':'实值'}${r.adjusted?' · 调整合约':''}</span></td>
-      <td>${money(r.bid)} / ${money(r.ask)}${r.quoteMissing?'<span>报价缺失</span>':''}</td><td>${num(r.bidSize)} / ${num(r.askSize)}</td>
-      <td>${money(c.net)}</td><td>${money(c.capital)}<span>${r.type==='CALL'?num(r.multiplier)+' 股市值':'现金担保'}</span></td>
-      <td class="${c.yield>=0?'positive':'negative'}">${pct(c.yield)}</td><td>${pct(c.apr)}${c.days!==null&&c.days<1?'<span>不足一天</span>':''}</td>
-      <td>${pct(r.iv)}<span>Δ ${num(r.delta)}</span></td><td><button data-detail="${esc(r.symbol)}">详情</button></td></tr>`;
+  const pages = Math.max(1, Math.ceil(view.length / PAGE_SIZE));
+  page = Math.min(page, pages - 1);
+  $('rows').innerHTML = view.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(row => {
+    const c = row.calc;
+    const tone = c.apr > 0 ? ' positive' : c.apr < 0 ? ' negative' : '';
+    const days = c.days === null ? '—' : c.days <= 0 ? '已到期' : c.days < 1 ? '不足 1 天' : num(c.days) + ' 天';
+    const distance = c.otm === null ? '—' : pct(Math.abs(c.otm)) + (c.otm > 0 ? ' 虚值' : c.otm < 0 ? ' 实值' : ' 平值');
+    return `<tr>
+      <td><strong class="apr${tone}">${pct(c.apr)}</strong></td>
+      <td>${pct(c.yield)}</td>
+      <td>${esc(row.expiration)}<span>${days}</span></td>
+      <td><button class="strike" data-detail="${esc(row.symbol)}" aria-label="${esc(row.symbol)} 合约详情">${money(row.strike)}</button>
+        <span>${distance}${row.adjusted ? ' · 调整' : ''}</span></td>
+      <td class="extra">${money(c.net)}</td>
+      <td class="extra">${money(c.capital)}<span>${row.type === 'CALL' ? num(row.multiplier) + ' 股市值' : '现金担保'}</span></td>
+      <td class="extra">${money(row.bid)} / ${money(row.ask)}</td>
+    </tr>`;
   }).join('');
-  $('empty').hidden=view.length>0;
-  $('empty').textContent = !feeValid ? '请输入有效的每张预估费用（不小于 0）。' : !data ? '选择股票和到期日后显示合约。' : '当前条件没有合约。可切换到期日或放宽筛选。';
-  $('resultCount').textContent=`${view.length} 个合约`;
-  $('page').textContent=`${page+1} / ${pages}`;
-  $('prev').disabled=page===0; $('next').disabled=page>=pages-1;
+  const scope = [$('otmOnly').checked ? '仅虚值' : '全部行权价'];
+  if ($('bidOnly').checked) scope.push('有效报价');
+  if (expiry !== 'all') scope.push($('expiration').selectedOptions[0].textContent);
+  $('resultCount').textContent = view.length + ' 个合约 · ' + scope.join(' · ');
+  $('empty').hidden = view.length > 0;
+  let empty = '当前条件没有合约，可调整期限或筛选条件。';
+  if (!feeValid) empty = '请输入有效的每张开仓费用（不小于 0）。';
+  else if (ranking?.error || (ranking?.failures.size && (!ranking.chains.size || ranking.failures.has(expiry))))
+    empty = '行情读取失败，可重试。';
+  else if (ranking?.loading) empty = '正在读取符合条件的合约…';
+  $('empty').textContent = empty;
+  $('rowPager').hidden = pages <= 1;
+  $('page').textContent = (page + 1) + ' / ' + pages;
+  $('prev').disabled = page === 0;
+  $('next').disabled = page >= pages - 1;
 }
 
 async function showDetail(optionSymbol) {
-  const row=view.find(r=>r.symbol===optionSymbol); if(!row || !data) return;
+  const row=view.find(r=>r.symbol===optionSymbol); if(!row) return;
   const version=++detailVersion;
   const c=row.calc;
   $('detailBody').innerHTML=`<h3>${esc(optionSymbol)}</h3><dl>
+    <dt>策略 / 到期日</dt><dd>${row.type} · ${esc(row.expiration)}</dd>
+    <dt>单利年化 / 期间收益率</dt><dd>${pct(c.apr)} / ${pct(c.yield)}</dd>
+    <dt>行权价 / 占用资金</dt><dd>${money(row.strike)} / ${money(c.capital)}</dd>
+    <dt>Bid / Ask</dt><dd>${money(row.bid)} / ${money(row.ask)}</dd>
+    <dt>买量 / 卖量</dt><dd>${num(row.bidSize)} / ${num(row.askSize)}</dd>
+    <dt>IV / Delta</dt><dd>${pct(row.iv)} / ${num(row.delta)}</dd>
     <dt>剩余时间</dt><dd>${num(c.days)} 天</dd><dt>每张毛权利金</dt><dd>${money(c.premium)}</dd>
     <dt>每张净权利金（估算）</dt><dd>${money(c.net)}</dd><dt>${row.type==='PUT'?'接股盈亏平衡价':'持股组合盈亏平衡价'}</dt><dd>${money(c.breakeven)}</dd>
     ${row.type==='CALL'?`<dt>被行权总收益率</dt><dd>${pct(c.assignedReturn)}</dd>`:''}
@@ -177,10 +290,26 @@ async function showDetail(optionSymbol) {
 $('stocks').addEventListener('click',e=>{const b=e.target.closest('[data-stock]'); if(b) selectStock(b.dataset.stock);});
 $('rows').addEventListener('click',e=>{const b=e.target.closest('[data-detail]'); if(b) showDetail(b.dataset.detail);});
 for(const id of ['search','assetType','favoritesOnly']) $(id).addEventListener(id==='search'?'input':'change',()=>{stockPage=0;renderStocks();});
-for(const id of ['strategy','otmOnly','bidOnly','sort','fee']) $(id).addEventListener(id==='fee'?'input':'change',()=>{page=0;renderRows();});
+for(const id of ['term','expiration','otmOnly','bidOnly','sort','fee']) $(id).addEventListener(id==='fee'?'input':'change',()=>{page=0;renderRows();});
 $('favorite').addEventListener('click',()=>{favorites.has(selected)?favorites.delete(selected):favorites.add(selected);try{localStorage.setItem('equityFavorites',JSON.stringify([...favorites]));}catch{status('浏览器无法保存关注列表，本次会话仍可使用。');}renderStocks();});
-$('expiration').addEventListener('change',()=>loadChain());
-$('refresh').addEventListener('click',()=>{if(!busy) info?.expirations.length?loadChain():selectStock(selected);});
+$('chooseStock').addEventListener('click', () => { $('catalogDialog').showModal(); $('search').focus(); });
+$('closeCatalog').addEventListener('click', () => $('catalogDialog').close());
+$('strategy').addEventListener('click', event => {
+  const button = event.target.closest('[data-strategy]');
+  if (!button) return;
+  strategy = button.dataset.strategy;
+  for (const option of $('strategy').querySelectorAll('button')) {
+    option.setAttribute('aria-pressed', String(option === button));
+  }
+  page = 0;
+  renderRows();
+});
+$('refresh').addEventListener('click', () => stocks.length ? selectStock(selected, true) : loadCatalog());
+$('retryFailed').addEventListener('click', () => {
+  if (ranking && !ranking.loading) {
+    loadExpirations(ranking, ranking.expirations.filter(e => ranking.failures.has(seriesKey(e))));
+  }
+});
 $('retryCatalog').addEventListener('click',loadCatalog);
 $('stockPrev').addEventListener('click',()=>{stockPage--;renderStocks();});
 $('stockNext').addEventListener('click',()=>{stockPage++;renderStocks();});
