@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{ title }} · Optiondata</title>
+  <script>
+    try {
+      const preference = localStorage.getItem('optiondata-theme');
+      document.documentElement.dataset.theme = preference || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='workspace.css') }}">
+  {% block styles %}{% endblock %}
+  <script defer src="{{ url_for('static', filename='workspace.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</head>
+<body>
+<a class="skip" href="#workspace">跳至主要内容</a>
+<aside class="rail">
+  <a class="brand" href="/" aria-label="Optiondata 首页"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Optiondata</a>
+  <nav class="nav-bar" aria-label="主导航">
+    {% for path, label, icon in [('/stock-options','美股期权收益','equity'),('/options','币安期权行情','options'),('/grid','永续网格优化','grid')] %}
+    <a class="nav-link{% if path == request.path %} active{% endif %}" href="{{ path }}"{% if path == request.path %} aria-current="page"{% endif %}>
+      <span class="nav-icon icon-{{ icon }}" aria-hidden="true"></span>{{ label }}
+    </a>
+    {% endfor %}
+  </nav>
+  <button type="button" id="themeButton" class="theme-button"><span aria-hidden="true" class="theme-icon"></span><span id="themeLabel">切换配色</span></button>
+</aside>
+<main class="workspace" id="workspace" tabindex="-1">
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

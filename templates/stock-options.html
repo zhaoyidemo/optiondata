@@ -1,25 +1,17 @@
-<!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>美股期权收益 — Optiondata</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/option-market.css">
-  <link rel="stylesheet" href="/static/stock-options.css">
-  <script defer src="/static/stock-options-math.js"></script>
-  <script defer src="/static/stock-options.js"></script>
-</head>
-<body>
-<nav aria-label="主要导航" class="nav-bar">
-  <a class="nav-link active" href="/stock-options" aria-current="page">美股期权收益</a>
-  <a class="nav-link" href="/options">币安期权行情</a>
-  <a class="nav-link" href="/grid">永续网格优化</a>
-</nav>
-<main>
-  <header class="header">
-    <h1>美股期权收益</h1>
+{% extends "base.html" %}
+{% set title = "美股期权收益" %}
+{% block styles %}
+<link rel="stylesheet" href="/static/stock-options.css">
+{% endblock %}
+{% block scripts %}
+<script defer src="/static/yield-profile.js"></script>
+<script defer src="/static/stock-options-math.js"></script>
+<script defer src="/static/stock-options.js"></script>
+{% endblock %}
+{% block content %}
+<header class="header">
+    <div class="title-line"><h1>美股期权收益</h1><div class="asset-switch"><button class="pill active" id="chooseStock" aria-haspopup="dialog"><span id="stockTitle">MSTR</span> ▾</button>
+        <button class="btn" id="favorite" aria-pressed="false">关注</button></div></div>
     <div class="spot"><span id="quoteSymbol">MSTR</span> 参考价 <b id="spot">—</b> <span id="fetchedAt"></span></div>
   </header>
   <div class="status-bar loading" id="statusBar">
@@ -32,12 +24,15 @@
       <button class="tab-btn" data-strategy="PUT" aria-pressed="true">现金担保卖 PUT</button>
       <button class="tab-btn" data-strategy="CALL" aria-pressed="false">持股备兑 CALL</button>
     </div>
+    <div class="stats" aria-label="当前筛选的合约统计">
+      <div class="stat-card"><div class="label">最高单利年化</div><div class="value green" id="bestApr">—</div></div>
+      <div class="stat-card"><div class="label">最高期间收益率</div><div class="value yellow" id="bestYield">—</div></div>
+      <div class="stat-card"><div class="label">符合条件的合约</div><div class="value purple" id="resultCount">—</div></div>
+      <div class="stat-card"><div class="label">最近到期</div><div class="value blue" id="nearest">—</div></div>
+      {% include "_yield_profile.html" %}
+    </div>
+<details class="market-filters" open><summary>筛选合约</summary>
     <div class="filters">
-      <div class="filter-group">
-        <span class="filter-label">股票</span>
-        <button class="pill active" id="chooseStock" aria-haspopup="dialog"><span id="stockTitle">MSTR</span> ▾</button>
-        <button class="btn" id="favorite" aria-pressed="false">关注</button>
-      </div>
       <div class="filter-group">
         <span class="filter-label" id="termLabel">期限</span>
         <div class="pill-group" id="term" role="group" aria-labelledby="termLabel">
@@ -69,13 +64,9 @@
       <button class="btn" id="refresh">⟳ 刷新</button>
       <button class="btn" id="autoRefresh" aria-pressed="false" title="每轮行情完成后间隔 60 秒刷新">自动 OFF</button>
     </div>
-    <div class="stats" aria-label="当前筛选的合约统计">
-      <div class="stat-card"><div class="label">最高单利年化</div><div class="value green" id="bestApr">—</div></div>
-      <div class="stat-card"><div class="label">最高期间收益率</div><div class="value yellow" id="bestYield">—</div></div>
-      <div class="stat-card"><div class="label">符合条件的合约</div><div class="value purple" id="resultCount">—</div></div>
-      <div class="stat-card"><div class="label">最近到期</div><div class="value blue" id="nearest">—</div></div>
-      <div class="stat-card"><div class="label">股票参考价</div><div class="value green" id="statSpot">—</div></div>
-    </div>
+
+</details>
+<h2 class="table-heading">合约收益排行</h2>
     <div class="table-wrap">
       <table aria-label="卖出期权收益排行" id="yieldTable">
         <thead>
@@ -97,16 +88,16 @@
       </table>
       <p id="empty" class="empty">正在读取行情…</p>
     </div>
-    <div class="pager" id="rowPager" hidden><button class="btn" id="prev">上一页</button><span id="page"></span><button class="btn" id="next">下一页</button></div>
+    {% include "_pager.html" %}
   </section>
-  <details class="methodology"><summary>收益怎么算？</summary>
+  <details class="methodology" id="methodology"><summary>收益怎么算？</summary>
       <p>净权利金 = Bid × 合约乘数 − 每张预估开仓费用。费用默认 $0.60，仅作估算；请按实际佣金与其他开仓费用调整，不包含未来平仓、行权或换汇费用。</p>
       <p>卖 PUT：占用资金 = 行权价 × 合约乘数。卖 CALL：占用资金按股票参考市值计算，需要持有对应数量的股票；不是保证金杠杆收益。</p>
       <p>期间收益率 = 净权利金 ÷ 占用资金。单利年化 = 期间收益率 × 365 ÷ 剩余天数；不足一天不显示年化。年化不代表可以持续实现的回报。</p>
       <p>这是权利金收入比较，不包含股票涨跌损益。实值 CALL 的权利金含内在价值，应同时查看详情中的被行权总收益。卖 PUT 可能被指派买入股票，备兑 CALL 仍承担股票下跌风险。</p>
       <p>行情来自币安网站。读取时间不是交易所报价时间；接口未提供报价时间，无法确认报价新鲜度。非交易时段可能保留上一交易日快照，股票盘前价格也可能与期权报价不同步。最终以币安订单预览为准。</p>
     </details>
-</main>
+
 <dialog id="catalogDialog" aria-labelledby="catalogTitle">
   <div class="section-title"><h2 id="catalogTitle">选择股票</h2><button id="retryCatalog" title="重新读取股票目录">重载目录</button></div>
     <p id="catalogCount" class="muted small" role="status">正在读取币安目录…</p>
@@ -120,5 +111,4 @@
   <button id="closeCatalog">关闭</button>
 </dialog>
 <dialog id="detail" aria-labelledby="detailTitle"><div class="section-title"><h2 id="detailTitle">合约详情</h2><button id="closeDetail">关闭</button></div><div id="detailBody"></div></dialog>
-</body>
-</html>
+{% endblock %}

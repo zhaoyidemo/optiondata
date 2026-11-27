@@ -1,0 +1,28 @@
+.pos-section { padding:16px; margin:18px 0; }
+.pos-section h2 { margin:0 0 12px; }
+.pos-count { color:var(--green); font:600 14px var(--numeric); }
+.pos-empty .btn-sm { margin-left:8px; }
+.pos-table { width:100%; }
+.pos-section .table-wrap { max-height:46vh; }
+.strategy-desc { color:var(--text2); padding:0 16px 14px; font-size:13px; }
+.desc-title { font-weight:700; color:var(--text); margin-bottom:6px; }
+.desc-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); gap:6px 14px; }
+.desc-label { font-weight:650; margin-right:6px; color:var(--text); }
+.signal { font:600 12px var(--font); }
+.signal.strong-close {color:var(--red);}
+.signal.suggest-close {color:var(--yellow);}
+.signal.hold {color:var(--green);}
+.position-dialog { width:min(420px,calc(100% - 24px)); padding:22px; }
+.modal h3 {font-size:18px;margin-bottom:14px;}
+.form-row {margin-bottom:10px;}
+.form-row label {display:block;font-size:13px;color:var(--text2);margin-bottom:4px;}
+.form-row input {width:100%;padding:9px 10px;border:1px solid var(--border);border-radius:6px;color:var(--text);background:var(--bg);}
+.form-actions {display:flex;gap:8px;justify-content:flex-end;margin-top:16px;}
+.btn-submit {background:var(--green);color:var(--surface);}
+.note {line-height:1.6;}
+#panelCombo .table-wrap {margin-top:8px;}
+#panelCombo .methodology {margin-top:8px;}
+@media(max-width:760px) {
+  .position-dialog {padding:16px;}
+  #optionsTable th,#optionsTable td {font-size:12px;}
+}

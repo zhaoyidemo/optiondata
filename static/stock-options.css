@@ -1,5 +1,4 @@
-/* Equity-specific controls; the quote page layout comes from option-market.css. */
-:root { color-scheme: dark; }
+/* Stock catalog, contract details and the compact quote table. */
 [hidden], .mobile-only { display: none !important; }
 :focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; }
 button:disabled { opacity: .5; cursor: default; }
@@ -28,7 +27,7 @@ th button, .strike {
 }
 th button:hover, th button:focus-visible { color: var(--purple); }
 .positive { color: var(--green); }
-.negative, .stat-card .value.negative { color: var(--red); }
+.negative { color: var(--red); }
 .strike { color: var(--purple); text-decoration: underline; }
 .pager, .section-title { display: flex; align-items: center; gap: 10px; }
 .pager { justify-content: center; margin: 8px 0 16px; color: var(--text2); font-size: .8rem; }
@@ -41,7 +40,7 @@ dialog {
   width: min(480px, calc(100% - 24px)); max-height: 85vh; margin: auto; padding: 20px;
   background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px;
 }
-dialog::backdrop { background: #000a; }
+
 dialog h2 { font-size: 1rem; color: var(--green); }
 dialog h3 { font-size: .9rem; margin: 10px 0; overflow-wrap: anywhere; }
 dialog dl { display: grid; grid-template-columns: 1fr auto; gap: 8px; font-size: .82rem; }
@@ -58,12 +57,11 @@ dialog button {
 .stock-item span { color: var(--text2); }
 .stock-item[aria-pressed=true] { border-color: var(--purple); }
 @media (max-width: 760px) {
-  .header { gap: 4px; margin-bottom: 10px; }
-  .header .spot { font-size: .77rem; }
-  .filters { position: relative; gap: 7px; }
+
+  .filters { position: relative; }
   .filter-group { flex-wrap: wrap; }
   #term { gap: 3px; }
-  .pill { padding: 5px 8px; }
+
   .advanced { position: static; }
   .filter-body { right: 0; top: 100%; }
   .extra { display: none; }

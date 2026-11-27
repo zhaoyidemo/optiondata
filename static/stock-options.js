@@ -222,7 +222,9 @@ function daysLabel(days) {
 
 function renderStats(rows) {
   let bestApr = null, bestYield = null, nearest = null;
-  for (const {calc} of rows) {
+  const peaks = new Map();
+  for (const {calc, expiration} of rows) {
+    if (Number.isFinite(calc.apr) && calc.apr > (peaks.get(expiration) ?? -Infinity)) peaks.set(expiration, calc.apr);
     if (calc.apr !== null && (bestApr === null || calc.apr > bestApr)) bestApr = calc.apr;
     if (calc.yield !== null && (bestYield === null || calc.yield > bestYield)) bestYield = calc.yield;
     if (calc.days > 0 && (nearest === null || calc.days < nearest)) nearest = calc.days;
@@ -232,7 +234,7 @@ function renderStats(rows) {
   $('bestYield').textContent = pct(bestYield);
   $('bestYield').classList.toggle('negative', bestYield < 0);
   $('nearest').textContent = daysLabel(nearest);
-  $('statSpot').textContent = money(ranking?.overview?.price);
+  renderYieldProfile(document.querySelector('.yield-profile'), peaks);
   $('resultCount').textContent = ranking?.chains.size ? num(rows.length) : '—';
 }
 

@@ -2,7 +2,7 @@ import os
 import traceback
 
 import requests
-from flask import Flask, jsonify, redirect, request, send_from_directory, url_for
+from flask import Flask, jsonify, redirect, render_template, request, url_for
 import equity_options
 
 from grid_optimizer import (
@@ -49,14 +49,24 @@ def index():
     return redirect(url_for("stock_options_page"))
 
 
+@app.route("/static/options.html", defaults={"endpoint": "options_page"})
+@app.route("/static/grid.html", defaults={"endpoint": "grid_page"})
+@app.route("/static/stock-options.html", defaults={"endpoint": "stock_options_page"})
+def legacy_page(endpoint):
+    target = url_for(endpoint)
+    if request.query_string:
+        target += "?" + request.query_string.decode("latin-1")
+    return redirect(target, code=308)
+
+
 @app.route("/options")
 def options_page():
-    return send_from_directory("static", "options.html")
+    return render_template("options.html")
 
 
 @app.route("/grid")
 def grid_page():
-    return send_from_directory("static", "grid.html")
+    return render_template("grid.html")
 
 
 @app.route("/api/health")
@@ -66,7 +76,7 @@ def health():
 
 @app.route("/stock-options")
 def stock_options_page():
-    return send_from_directory("static", "stock-options.html")
+    return render_template("stock-options.html")
 
 
 @app.route("/api/stock-options/<action>")

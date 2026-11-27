@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% set title = "币安期权行情" %}
+{% block styles %}
+<link rel="stylesheet" href="/static/options.css">
+{% endblock %}
+{% block scripts %}
+<script defer src="/static/yield-profile.js"></script>
+<script defer src="/static/options.js"></script>
+{% endblock %}
+{% block content %}
+<div class="header">
+  <div class="title-line"><h1>币安期权行情</h1><div class="pill-group" id="coinGroup">
+    <button class="pill active" data-coin="ETH">ETH</button>
+    <button class="pill" data-coin="BTC">BTC</button>
+  </div></div>
+  <div class="spot">
+    <span id="coinLabel">ETH</span>/USDT 现货: <b id="spotPrice">—</b>
+    &nbsp;·&nbsp; <span id="updateTime">—</span>
+  </div>
+</div>
+
+<div role="status" id="statusBar" class="status-bar loading">
+  <span class="dot"></span> <span id="statusText">正在加载…</span><button id="retryCrypto" type="button" class="btn" hidden>重试行情</button>
+</div>
+
+<!-- Tab Bar -->
+<div class="tab-bar">
+  <button class="tab-btn active" data-tab="single">单腿行情</button>
+  <button class="tab-btn" data-tab="combo">组合策略</button>
+</div>
+
+<!-- Single Leg Panel -->
+<div id="panelSingle">
+
+<!-- Stats -->
+<div class="stats">
+  <div class="stat-card"><div class="label">最高卖出年化</div><div class="value green" id="statBestApr">—</div></div>
+  <div class="stat-card"><div class="label">最高期间收益率</div><div class="value yellow" id="statBestPeriod">—</div></div>
+  <div class="stat-card"><div class="label">合约总数</div><div class="value purple" id="statTotal">—</div><small>CALL <span id="statCalls">—</span> / PUT <span id="statPuts">—</span></small></div>
+
+  <div class="stat-card"><div class="label">最近到期</div><div class="value yellow" id="statNearest">—</div></div>
+  {% include "_yield_profile.html" %}
+</div>
+
+<details class="market-filters" open><summary>筛选合约</summary>
+<!-- Filters -->
+<div class="filters">
+
+  <div class="filter-group"><span class="filter-label">类型</span><div class="pill-group" id="typeGroup">
+    <button class="pill active" data-type="ALL">全部</button>
+    <button class="pill" data-type="CALL">CALL</button>
+    <button class="pill" data-type="PUT">PUT</button>
+  </div></div>
+  <div class="filter-group"><span class="filter-label">期限</span><div class="pill-group" id="termGroup">
+    <button class="pill active" data-min="0" data-max="0">全部</button>
+    <button class="pill" data-min="0" data-max="3">0-3天</button>
+    <button class="pill" data-min="3" data-max="7">3-7天</button>
+    <button class="pill" data-min="7" data-max="14">7-14天</button>
+    <button class="pill" data-min="14" data-max="30">14-30天</button>
+    <button class="pill" data-min="30" data-max="90">30-90天</button>
+    <button class="pill" data-min="90" data-max="9999">90天+</button>
+  </div></div>
+  <div class="filter-group"><span class="filter-label">价值</span><div class="pill-group" id="moneynessGroup">
+    <button class="pill active" data-mn="ALL">全部</button>
+    <button class="pill" data-mn="OTM">虚值</button>
+    <button class="pill" data-mn="ITM">实值</button>
+  </div></div>
+  <div class="spacer"></div>
+  <button class="btn" id="btnRefresh">⟳ 刷新</button>
+  <button class="btn" id="btnAuto">自动 OFF</button>
+</div>
+
+</details>
+<h2 class="table-heading">合约收益排行</h2>
+<!-- Data Table -->
+<div class="table-wrap">
+  <table id="optionsTable">
+    <thead>
+      <tr>
+        <th data-key="aprNet"><button type="button">卖出APR <span class="arrow"></span></button></th>
+        <th data-key="periodYield"><button type="button">期间收益率 <span class="arrow"></span></button></th>
+        <th data-key="type"><button type="button">类型 <span class="arrow"></span></button></th>
+        <th data-key="strike"><button type="button">行权价 <span class="arrow"></span></button></th>
+        <th data-key="expiryStr"><button type="button">到期日 <span class="arrow"></span></button></th>
+        <th data-key="daysLeft"><button type="button">天数 <span class="arrow"></span></button></th>
+        <th data-key="moneyness"><button type="button">距离% <span class="arrow"></span></button></th>
+        <th data-key="bid"><button type="button">Bid <span class="arrow"></span></button></th>
+        <th data-key="ask"><button type="button">Ask <span class="arrow"></span></button></th>
+        <th data-key="lastPrice"><button type="button">最新价 <span class="arrow"></span></button></th>
+        <th data-key="volume"><button type="button">24h量 <span class="arrow"></span></button></th>
+        <th data-key="breakeven"><button type="button">盈亏平衡 <span class="arrow"></span></button></th>
+        <th data-key="profit"><button type="button">10万U利润 <span class="arrow"></span></button></th>
+        <th>操作</th>
+      </tr>
+    </thead>
+    <tbody id="tableBody"></tbody>
+  </table>
+  <p id="singleEmpty" class="empty" hidden>当前筛选下没有合约。</p>
+</div>
+
+{% include "_pager.html" %}
+</div><!-- /panelSingle -->
+
+<!-- Combo Strategy Panel -->
+<div id="panelCombo" style="display:none">
+  <div class="stats" id="comboStats">
+    <div class="stat-card"><div class="label">组合数量</div><div class="value purple" id="comboStatCount">—</div></div>
+    <div class="stat-card"><div class="label">最佳APR</div><div class="value green" id="comboStatBestApr">—</div></div>
+    <div class="stat-card"><div class="label">平均安全距离</div><div class="value yellow" id="comboStatAvgSafety">—</div></div>
+  </div>
+
+<details class="market-filters" open><summary>筛选组合</summary>
+  <div class="combo-filters">
+    <div class="filter-group"><span class="filter-label">策略</span><div class="pill-group" id="strategyGroup">
+      <button class="pill active" data-strategy="strangle">Strangle</button>
+      <button class="pill" data-strategy="straddle">Straddle</button>
+      <button class="pill" data-strategy="ironCondor">Iron Condor</button>
+      <button class="pill" data-strategy="bullPut">Bull Put</button>
+      <button class="pill" data-strategy="bearCall">Bear Call</button>
+    </div></div>
+
+    <div class="filter-group"><span class="filter-label">期限</span><div class="pill-group" id="comboTermGroup">
+      <button class="pill active" data-min="0" data-max="0">全部</button>
+      <button class="pill" data-min="0" data-max="3">0-3天</button>
+      <button class="pill" data-min="3" data-max="7">3-7天</button>
+      <button class="pill" data-min="7" data-max="14">7-14天</button>
+      <button class="pill" data-min="14" data-max="30">14-30天</button>
+      <button class="pill" data-min="30" data-max="90">30-90天</button>
+      <button class="pill" data-min="90" data-max="9999">90天+</button>
+    </div></div>
+    <div class="filter-group"><span class="filter-label">排序</span><div class="pill-group" id="comboSortGroup">
+      <button class="pill active" data-sort="apr">组合APR↓</button>
+      <button class="pill" data-sort="safety">安全距离↓</button>
+      <button class="pill" data-sort="days">天数↑</button>
+    </div></div>
+  </div>
+
+</details>
+<details class="methodology"><summary>策略说明</summary>  <div class="strategy-desc" id="strategyDesc"></div>
+
+</details>
+<h2 class="table-heading">组合收益排行</h2>
+  <div class="table-wrap">
+    <table id="comboTable">
+      <thead id="comboThead"></thead>
+      <tbody id="comboTbody"></tbody>
+    </table>
+  </div>
+  <div id="comboTruncateNote" class="truncate-note" style="display:none"></div>
+</div>
+
+<!-- Position Panel -->
+<div class="pos-section" id="posSection">
+  <h2>我的持仓 <span class="pos-count" id="posCount">0</span></h2>
+  <div id="posContent">
+    <div class="pos-empty">暂无持仓，可在上方表格中点击「建仓」添加</div>
+  </div>
+</div>
+
+<!-- Position Modal -->
+<dialog class="position-dialog" id="posModal" aria-labelledby="posTitle">
+  <div class="modal">
+    <h3 id="posTitle">新建持仓</h3>
+    <div class="form-row">
+      <label for="posSymbol">期权合约</label>
+      <input type="text" id="posSymbol" placeholder="如 ETH-260327-2000-P">
+    </div>
+    <div class="form-row">
+      <label for="posSellPrice">卖出价格（权利金）</label>
+      <input type="number" id="posSellPrice" step="any" placeholder="如 50.5">
+    </div>
+    <div class="form-row">
+      <label for="posQty">数量（币数）</label>
+      <input type="number" id="posQty" step="any" placeholder="如 1">
+    </div>
+    <div class="form-row">
+      <label for="posDate">建仓日期</label>
+      <input type="date" id="posDate">
+    </div>
+    <div class="form-actions">
+      <button class="btn-cancel" onclick="closeModal()">取消</button>
+      <button class="btn-submit" onclick="savePosition()">确认建仓</button>
+    </div>
+  </div>
+</dialog>
+
+<div class="note">
+  * 期权交易手续费已按 0.024%（名义价值）计入 APR；行权费 0.015% 仅实值到期时收取，未计入<br>
+  * 盈亏平衡价基于 Bid 价计算：PUT = 行权价 - Bid，CALL = 行权价 + Bid<br>
+  * 数据来源: 币安欧式期权 API (EAPI)
+</div>
+{% endblock %}

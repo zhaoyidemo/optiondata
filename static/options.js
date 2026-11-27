@@ -1,283 +1,7 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>币安期权行情 — BTC / ETH</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/option-market.css">
-<style>
-
-/* combo panel */
-.combo-filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:20px}
-.combo-filters label{font-size:.75rem;color:var(--text2);margin-right:2px}
-.truncate-note{text-align:center;padding:10px;font-size:.75rem;color:var(--yellow);background:#fbbf2411;border-radius:6px;margin-top:8px}
-
-/* strategy description */
-.strategy-desc{
-  background:var(--surface);border:1px solid var(--border);border-radius:10px;
-  padding:16px 20px;margin-bottom:20px;font-size:.78rem;line-height:1.7;
-}
-.strategy-desc .desc-title{font-size:.85rem;font-weight:600;color:var(--green);margin-bottom:8px}
-.strategy-desc .desc-row{display:flex;gap:6px;color:var(--text2)}
-.strategy-desc .desc-row .desc-label{color:var(--text);min-width:70px;flex-shrink:0}
-.strategy-desc .desc-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px;margin-top:6px}
-@media(max-width:640px){.strategy-desc .desc-grid{grid-template-columns:1fr}}
-
-/* position panel */
-.pos-section{
-  background:var(--surface);border:1px solid var(--border);border-radius:10px;
-  margin-bottom:24px;padding:20px;
-}
-.pos-section h2{font-size:.95rem;color:var(--yellow);margin-bottom:16px;display:flex;align-items:center;gap:8px}
-.pos-section h2 .pos-count{
-  font-size:.7rem;background:var(--yellow);color:var(--bg);
-  padding:2px 8px;border-radius:10px;font-weight:700;
-}
-.pos-empty{color:var(--text2);font-size:.8rem;padding:20px 0;text-align:center}
-.pos-table{width:100%;border-collapse:collapse;font-size:.75rem}
-.pos-table th{
-  padding:10px 8px;text-align:left;color:var(--text2);font-weight:500;
-  border-bottom:1px solid var(--border);white-space:nowrap;font-size:.7rem;
-}
-.pos-table td{padding:8px;border-bottom:1px solid var(--border);white-space:nowrap}
-.pos-table tr:hover{background:#ffffff06}
-.signal{display:inline-block;padding:2px 8px;border-radius:4px;font-size:.68rem;font-weight:600}
-.signal.strong-close{background:#f8717133;color:var(--red)}
-.signal.suggest-close{background:#fbbf2433;color:var(--yellow)}
-.signal.hold{background:#4ade8033;color:var(--green)}
-.signal.watch{background:#64748b33;color:#94a3b8}
-.btn-sm{
-  padding:3px 10px;border-radius:4px;font-size:.68rem;cursor:pointer;
-  border:1px solid var(--border);background:transparent;color:var(--text2);
-  font-family:inherit;transition:all .15s;
-}
-.btn-sm:hover{border-color:var(--purple);color:var(--purple)}
-.btn-sm.danger:hover{border-color:var(--red);color:var(--red)}
-/* modal */
-.modal-overlay{
-  position:fixed;top:0;left:0;width:100%;height:100%;
-  background:rgba(0,0,0,.6);z-index:1000;display:flex;align-items:center;justify-content:center;
-}
-.modal-overlay.hidden{display:none}
-.modal{
-  background:var(--surface);border:1px solid var(--border);border-radius:12px;
-  padding:24px;width:420px;max-width:95vw;
-}
-.modal h3{font-size:.9rem;color:var(--green);margin-bottom:16px}
-.modal .form-row{margin-bottom:12px}
-.modal .form-row label{display:block;font-size:.7rem;color:var(--text2);margin-bottom:4px}
-.modal .form-row input{
-  width:100%;padding:8px 12px;border-radius:6px;border:1px solid var(--border);
-  background:var(--bg);color:var(--text);font-family:inherit;font-size:.8rem;
-}
-.modal .form-row input:focus{outline:none;border-color:var(--purple)}
-.modal .form-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
-.modal .form-actions button{
-  padding:8px 20px;border-radius:6px;font-size:.78rem;cursor:pointer;
-  font-family:inherit;border:none;transition:all .15s;
-}
-.modal .btn-cancel{background:var(--border);color:var(--text)}
-.modal .btn-cancel:hover{background:#3a3d4a}
-.modal .btn-submit{background:var(--green);color:var(--bg);font-weight:600}
-.modal .btn-submit:hover{opacity:.85}
-</style>
-</head>
-<body>
-
-<!-- Navigation -->
-<nav class="nav-bar">
-  <a class="nav-link" href="/stock-options">美股期权收益</a>
-  <a class="nav-link active" href="/options">币安期权行情</a>
-  <a class="nav-link" href="/grid">&#27704;&#32493;&#32593;&#26684;&#20248;&#21270;</a>
-</nav>
-
-<div class="header">
-  <h1>币安期权行情</h1>
-  <div class="spot">
-    <span id="coinLabel">ETH</span>/USDT 现货: <b id="spotPrice">—</b>
-    &nbsp;·&nbsp; <span id="updateTime">—</span>
-  </div>
-</div>
-
-<div id="statusBar" class="status-bar loading">
-  <span class="dot"></span> <span id="statusText">正在加载…</span>
-</div>
-
-<!-- Tab Bar -->
-<div class="tab-bar">
-  <button class="tab-btn active" data-tab="single">单腿行情</button>
-  <button class="tab-btn" data-tab="combo">组合策略</button>
-</div>
-
-<!-- Single Leg Panel -->
-<div id="panelSingle">
-
-<!-- Filters -->
-<div class="filters">
-  <label>币种</label>
-  <div class="pill-group" id="coinGroup">
-    <button class="pill active" data-coin="ETH">ETH</button>
-    <button class="pill" data-coin="BTC">BTC</button>
-  </div>
-  <label>类型</label>
-  <div class="pill-group" id="typeGroup">
-    <button class="pill active" data-type="ALL">全部</button>
-    <button class="pill" data-type="CALL">CALL</button>
-    <button class="pill" data-type="PUT">PUT</button>
-  </div>
-  <label>期限</label>
-  <div class="pill-group" id="termGroup">
-    <button class="pill active" data-min="0" data-max="0">全部</button>
-    <button class="pill" data-min="0" data-max="3">0-3天</button>
-    <button class="pill" data-min="3" data-max="7">3-7天</button>
-    <button class="pill" data-min="7" data-max="14">7-14天</button>
-    <button class="pill" data-min="14" data-max="30">14-30天</button>
-    <button class="pill" data-min="30" data-max="90">30-90天</button>
-    <button class="pill" data-min="90" data-max="9999">90天+</button>
-  </div>
-  <label>价值</label>
-  <div class="pill-group" id="moneynessGroup">
-    <button class="pill active" data-mn="ALL">全部</button>
-    <button class="pill" data-mn="OTM">虚值</button>
-    <button class="pill" data-mn="ITM">实值</button>
-  </div>
-  <div class="spacer"></div>
-  <button class="btn" id="btnRefresh">⟳ 刷新</button>
-  <button class="btn" id="btnAuto">自动 OFF</button>
-</div>
-
-<!-- Stats -->
-<div class="stats">
-  <div class="stat-card"><div class="label">合约总数</div><div class="value purple" id="statTotal">—</div></div>
-  <div class="stat-card"><div class="label">CALL 合约</div><div class="value purple" id="statCalls">—</div></div>
-  <div class="stat-card"><div class="label">PUT 合约</div><div class="value blue" id="statPuts">—</div></div>
-  <div class="stat-card"><div class="label">最近到期</div><div class="value yellow" id="statNearest">—</div></div>
-  <div class="stat-card"><div class="label">现货价格</div><div class="value green" id="statSpot">—</div></div>
-</div>
-
-<!-- Data Table -->
-<div class="table-wrap">
-  <table id="optionsTable">
-    <thead>
-      <tr>
-        <th data-key="type">类型 <span class="arrow"></span></th>
-        <th data-key="strike">行权价 <span class="arrow"></span></th>
-        <th data-key="expiryStr">到期日 <span class="arrow"></span></th>
-        <th data-key="daysLeft">天数 <span class="arrow"></span></th>
-        <th data-key="moneyness">距离% <span class="arrow"></span></th>
-        <th data-key="bid">Bid <span class="arrow"></span></th>
-        <th data-key="ask">Ask <span class="arrow"></span></th>
-        <th data-key="lastPrice">最新价 <span class="arrow"></span></th>
-        <th data-key="volume">24h量 <span class="arrow"></span></th>
-        <th data-key="breakeven">盈亏平衡 <span class="arrow"></span></th>
-        <th data-key="aprNet">卖出APR <span class="arrow"></span></th>
-        <th data-key="profit">10万U利润 <span class="arrow"></span></th>
-        <th>操作</th>
-      </tr>
-    </thead>
-    <tbody id="tableBody"></tbody>
-  </table>
-</div>
-
-</div><!-- /panelSingle -->
-
-<!-- Combo Strategy Panel -->
-<div id="panelCombo" style="display:none">
-  <div class="combo-filters">
-    <label>策略</label>
-    <div class="pill-group" id="strategyGroup">
-      <button class="pill active" data-strategy="strangle">Strangle</button>
-      <button class="pill" data-strategy="straddle">Straddle</button>
-      <button class="pill" data-strategy="ironCondor">Iron Condor</button>
-      <button class="pill" data-strategy="bullPut">Bull Put</button>
-      <button class="pill" data-strategy="bearCall">Bear Call</button>
-    </div>
-    <label>币种</label>
-    <div class="pill-group" id="comboCoinGroup">
-      <button class="pill active" data-coin="ETH">ETH</button>
-      <button class="pill" data-coin="BTC">BTC</button>
-    </div>
-    <label>期限</label>
-    <div class="pill-group" id="comboTermGroup">
-      <button class="pill active" data-min="0" data-max="0">全部</button>
-      <button class="pill" data-min="0" data-max="3">0-3天</button>
-      <button class="pill" data-min="3" data-max="7">3-7天</button>
-      <button class="pill" data-min="7" data-max="14">7-14天</button>
-      <button class="pill" data-min="14" data-max="30">14-30天</button>
-      <button class="pill" data-min="30" data-max="90">30-90天</button>
-      <button class="pill" data-min="90" data-max="9999">90天+</button>
-    </div>
-    <label>排序</label>
-    <div class="pill-group" id="comboSortGroup">
-      <button class="pill active" data-sort="apr">组合APR↓</button>
-      <button class="pill" data-sort="safety">安全距离↓</button>
-      <button class="pill" data-sort="days">天数↑</button>
-    </div>
-  </div>
-
-  <div class="strategy-desc" id="strategyDesc"></div>
-
-  <div class="stats" id="comboStats">
-    <div class="stat-card"><div class="label">组合数量</div><div class="value purple" id="comboStatCount">—</div></div>
-    <div class="stat-card"><div class="label">最佳APR</div><div class="value green" id="comboStatBestApr">—</div></div>
-    <div class="stat-card"><div class="label">平均安全距离</div><div class="value yellow" id="comboStatAvgSafety">—</div></div>
-  </div>
-
-  <div class="table-wrap">
-    <table id="comboTable">
-      <thead id="comboThead"></thead>
-      <tbody id="comboTbody"></tbody>
-    </table>
-  </div>
-  <div id="comboTruncateNote" class="truncate-note" style="display:none"></div>
-</div>
-
-<!-- Position Panel -->
-<div class="pos-section" id="posSection">
-  <h2>📊 我的持仓 <span class="pos-count" id="posCount">0</span></h2>
-  <div id="posContent">
-    <div class="pos-empty">暂无持仓，可在上方表格中点击「建仓」添加</div>
-  </div>
-</div>
-
-<!-- Position Modal -->
-<div class="modal-overlay hidden" id="posModal">
-  <div class="modal">
-    <h3>新建持仓</h3>
-    <div class="form-row">
-      <label>期权合约</label>
-      <input type="text" id="posSymbol" placeholder="如 ETH-260327-2000-P">
-    </div>
-    <div class="form-row">
-      <label>卖出价格（权利金）</label>
-      <input type="number" id="posSellPrice" step="any" placeholder="如 50.5">
-    </div>
-    <div class="form-row">
-      <label>数量（币数）</label>
-      <input type="number" id="posQty" step="any" placeholder="如 1">
-    </div>
-    <div class="form-row">
-      <label>建仓日期</label>
-      <input type="date" id="posDate">
-    </div>
-    <div class="form-actions">
-      <button class="btn-cancel" onclick="closeModal()">取消</button>
-      <button class="btn-submit" onclick="savePosition()">确认建仓</button>
-    </div>
-  </div>
-</div>
-
-<div class="note">
-  * 期权交易手续费已按 0.024%（名义价值）计入 APR；行权费 0.015% 仅实值到期时收取，未计入<br>
-  * 盈亏平衡价基于 Bid 价计算：PUT = 行权价 - Bid，CALL = 行权价 + Bid<br>
-  * 数据来源: 币安欧式期权 API (EAPI)
-</div>
-
-<script>
 // ── State ───────────────────────────────────────────────────────────────────
 let currentCoin = 'ETH';
+const CONTRACTS_PER_PAGE = 25;
+let contractPage = 0;
 let filterType = 'ALL';
 let filterDaysMin = 0;
 let filterDaysMax = 0;
@@ -304,7 +28,6 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => document.querySelectorAll(s);
 
 // ── Init ────────────────────────────────────────────────────────────────────
-loadData();
 
 // ── Coin pills (synced between tabs) ─────────────────────────────────────────
 $('#coinGroup').addEventListener('click', (e) => {
@@ -314,9 +37,14 @@ $('#coinGroup').addEventListener('click', (e) => {
 });
 
 function setCoinSync(coin) {
-  currentCoin = coin;
+  if (currentCoin !== coin) {
+    contractPage = 0;
+    rawRows = []; spotPrice = 0; currentCoin = coin;
+    $('#updateTime').textContent = '—';
+    render();
+    if (activeTab === 'combo') renderCombo();
+  }
   $$('#coinGroup .pill').forEach(b => b.classList.toggle('active', b.dataset.coin === coin));
-  $$('#comboCoinGroup .pill').forEach(b => b.classList.toggle('active', b.dataset.coin === coin));
   loadData();
 }
 
@@ -326,6 +54,7 @@ $('#typeGroup').addEventListener('click', (e) => {
   if (!btn) return;
   $$('#typeGroup .pill').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
+  contractPage = 0;
   filterType = btn.dataset.type;
   render();
 });
@@ -336,6 +65,7 @@ $('#termGroup').addEventListener('click', (e) => {
   if (!btn) return;
   $$('#termGroup .pill').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
+  contractPage = 0;
   filterDaysMin = parseInt(btn.dataset.min);
   filterDaysMax = parseInt(btn.dataset.max);
   render();
@@ -347,6 +77,7 @@ $('#moneynessGroup').addEventListener('click', (e) => {
   if (!btn) return;
   $$('#moneynessGroup .pill').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
+  contractPage = 0;
   filterMoneyness = btn.dataset.mn;
   render();
 });
@@ -368,6 +99,7 @@ $('#btnAuto').addEventListener('click', () => {
 // ── Table sort ──────────────────────────────────────────────────────────────
 $$('#optionsTable th').forEach(th => {
   th.addEventListener('click', () => {
+    contractPage = 0;
     const key = th.dataset.key;
     if (!key) return;
     if (sortKey === key) {
@@ -381,7 +113,9 @@ $$('#optionsTable th').forEach(th => {
 });
 
 // ── Data loading ────────────────────────────────────────────────────────────
+let quoteRequest = 0;
 async function loadData() {
+  const requestId = ++quoteRequest;
   setStatus('loading', `正在加载 ${currentCoin} 期权数据…`);
   try {
     const [tickerRes, spotRes] = await Promise.all([
@@ -390,6 +124,7 @@ async function loadData() {
     ]);
     const tj = await tickerRes.json();
     const sj = await spotRes.json();
+    if (requestId !== quoteRequest) return;
     if (!tj.ok) throw new Error(tj.error || 'Ticker error');
     if (!sj.ok) throw new Error(sj.error || 'Spot error');
 
@@ -405,7 +140,6 @@ async function loadData() {
       rawRows.push({ symbol, ...parsed, ...calc });
     }
 
-    await loadMissingTickers();
 
     const now = new Date();
     $('#updateTime').textContent = now.toISOString().replace('T', ' ').substring(0, 19) + ' UTC';
@@ -413,8 +147,16 @@ async function loadData() {
     render();
     if (activeTab === 'combo') renderCombo();
     renderPositions();
+    await loadMissingTickers();
+    if (requestId === quoteRequest) renderPositions();
   } catch (e) {
-    setStatus('err', '加载失败: ' + e.message);
+    if (requestId !== quoteRequest) return;
+    const message = /\b451\b/.test(e.message) ? '币安行情接口当前限制访问。' : '暂时无法读取币安行情。';
+    setStatus('err', message + (rawRows.length ? ' 表格保留上次读取的快照。' : ''));
+    if (!rawRows.length) {
+      $('#singleEmpty').textContent = '暂无行情数据。';
+      $('#singleEmpty').hidden = false;
+    }
   }
 }
 
@@ -489,6 +231,7 @@ function calcRow(ticker, parsed) {
     bid, ask, lastPrice, volume,
     aprNet: aprNetVal,
     profit,
+    periodYield: aprNetVal * days / 365,
     moneyness: Math.round(moneyness * 100) / 100,
     moneynessLabel,
     breakeven,
@@ -498,10 +241,10 @@ function calcRow(ticker, parsed) {
 
 // ── Render ───────────────────────────────────────────────────────────────────
 function render() {
-  if (!rawRows.length && !spotPrice) return;
+
 
   $('#coinLabel').textContent = currentCoin;
-  $('#spotPrice').textContent = '$' + Number(spotPrice).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  $('#spotPrice').textContent = !spotPrice ? '—' : '$' + Number(spotPrice).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   // filter
   let rows = rawRows.slice();
@@ -529,18 +272,38 @@ function render() {
   $('#statNearest').textContent = nearest !== null
     ? (nearest < 1 ? Math.max(1, Math.floor(nearest * 24)) + '小时' : Math.ceil(nearest) + '天')
     : '—';
-  $('#statSpot').textContent = '$' + Number(spotPrice).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const peaks = new Map();
+  let bestPeriod = null;
+  for (const row of rows) {
+    if (row.bid <= 0 || row.daysLeft <= 0) continue;
+    peaks.set(row.expiryStr, Math.max(peaks.get(row.expiryStr) ?? 0, row.aprNet));
+    bestPeriod = Math.max(bestPeriod ?? 0, row.periodYield);
+  }
+  $('#statBestApr').textContent = peaks.size ? (Math.max(...peaks.values()) * 100).toFixed(2) + '%' : '—';
+  $('#statBestPeriod').textContent = bestPeriod === null ? '—' : (bestPeriod * 100).toFixed(2) + '%';
+  renderYieldProfile($('#panelSingle .yield-profile'), peaks);
+  $('#singleEmpty').textContent = '当前筛选下没有合约。';
+  $('#singleEmpty').hidden = !!rows.length;
 
   // sort arrows
   $$('#optionsTable th').forEach(th => {
     const arrow = th.querySelector('.arrow');
     if (!arrow) return;
+    if (th.dataset.key === sortKey) th.setAttribute('aria-sort', sortAsc ? 'ascending' : 'descending');
+    else th.removeAttribute('aria-sort');
     arrow.textContent = th.dataset.key === sortKey ? (sortAsc ? '▲' : '▼') : '';
   });
 
   // table
   const tbody = $('#tableBody');
-  tbody.innerHTML = rows.map(r => {
+  const pages = Math.max(1, Math.ceil(rows.length / CONTRACTS_PER_PAGE));
+  contractPage = Math.min(contractPage, pages - 1);
+  $('#rowPager').hidden = pages === 1;
+  $('#page').textContent = (contractPage + 1) + ' / ' + pages;
+  $('#prev').disabled = contractPage === 0;
+  $('#next').disabled = contractPage === pages - 1;
+  const start = contractPage * CONTRACTS_PER_PAGE;
+  tbody.innerHTML = rows.slice(start, start + CONTRACTS_PER_PAGE).map(r => {
     const mnClass = r.moneynessLabel.toLowerCase();
     const mnSign = r.moneyness >= 0 ? '+' : '';
     // PUT盈亏平衡低于现货=安全(绿)，CALL盈亏平衡高于现货=安全(绿)
@@ -549,6 +312,8 @@ function render() {
       : (r.breakevenPct > 0 ? 'var(--green)' : 'var(--red)');
     const beSign = r.breakevenPct >= 0 ? '+' : '';
     return `<tr>
+    <td class="yield-number">${r.aprNet > 0 ? (r.aprNet * 100).toFixed(1) + '%' : '—'}</td>
+    <td>${r.bid > 0 ? (r.periodYield * 100).toFixed(2) + '%' : '—'}</td>
     <td><span class="tag ${r.type.toLowerCase()}">${r.type}</span></td>
     <td>${fmtStrike(r.strike)}</td>
     <td>${r.expiryStr}</td>
@@ -559,7 +324,6 @@ function render() {
     <td>${r.lastPrice ? r.lastPrice.toFixed(2) : '—'}</td>
     <td>${r.volume ? r.volume.toFixed(1) : '—'}</td>
     <td style="color:${beColor}">${fmtStrike(r.breakeven)} <span style="font-size:.65rem;opacity:.7">(${beSign}${r.breakevenPct.toFixed(1)}%)</span></td>
-    <td style="color:var(--green)">${r.aprNet > 0 ? (r.aprNet * 100).toFixed(1) + '%' : '—'}</td>
     <td style="color:var(--yellow)">${r.profit > 0 ? '$' + r.profit : '—'}</td>
     <td>${r.bid > 0 ? `<button class="btn-open" onclick="openPositionModal('${r.symbol}', ${r.bid})">建仓</button>` : ''}</td>
   </tr>`;
@@ -574,10 +338,15 @@ function fmtStrike(v) {
 
 function setStatus(type, msg) {
   $('#statusBar').className = 'status-bar ' + type;
+  $('#retryCrypto').hidden = type !== 'err';
   $('#statusText').textContent = msg;
 }
 
 // ── Position Management (共享 localStorage) ─────────────────────────────────
+
+function escapeText(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
+}
 
 function getPositions() {
   try { return JSON.parse(localStorage.getItem('positions') || '[]'); }
@@ -626,13 +395,13 @@ function openPositionModal(symbol, bidPrice) {
   $('#posSellPrice').value = bidPrice ? Number(bidPrice).toFixed(2) : '';
   $('#posQty').value = '';
   $('#posDate').value = new Date().toISOString().split('T')[0];
-  $('#posModal').classList.remove('hidden');
+  $('#posModal').showModal();
   if (!symbol) $('#posSymbol').focus();
   else $('#posQty').focus();
 }
 
 function closeModal() {
-  $('#posModal').classList.add('hidden');
+  $('#posModal').close();
 }
 
 function savePosition() {
@@ -665,7 +434,7 @@ function renderPositions() {
   const contentEl = $('#posContent');
 
   if (positions.length === 0) {
-    contentEl.innerHTML = '<div class="pos-empty">暂无持仓，可在上方表格中点击「建仓」添加</div>';
+    contentEl.innerHTML = '<div class="pos-empty">暂无持仓 <button class="btn-sm" type="button" onclick="openPositionModal()">添加记录</button></div>';
     return;
   }
 
@@ -688,17 +457,17 @@ function renderPositions() {
         closeApr = (earnedPct / 100) * (365 / daysHeld) * 100;
 
       if (earnedPct < 0)
-        signal = '<span class="signal watch">⚪ 观察</span>';
+        signal = '<span class="signal watch">观察</span>';
       else if (earnedPct >= 80)
-        signal = '<span class="signal strong-close">🔴 强烈建议平仓</span>';
+        signal = '<span class="signal strong-close">强烈建议平仓</span>';
       else if (earnedPct >= 50 && daysLeft !== null && daysLeft >= 10)
-        signal = '<span class="signal suggest-close">🟡 建议平仓再开</span>';
+        signal = '<span class="signal suggest-close">建议平仓再开</span>';
       else if (closeApr !== null && holdApr !== null && closeApr > holdApr && earnedPct > 0)
-        signal = '<span class="signal suggest-close">🟡 平仓更优</span>';
+        signal = '<span class="signal suggest-close">平仓更优</span>';
       else if (daysLeft !== null && daysLeft <= 2 && earnedPct > 0)
-        signal = '<span class="signal hold">🟢 持有到期</span>';
+        signal = '<span class="signal hold">持有到期</span>';
       else
-        signal = '<span class="signal watch">⚪ 观察</span>';
+        signal = '<span class="signal watch">观察</span>';
     }
     return { ...p, askPrice, daysLeft, daysHeld, earnedPct, earnedUsd, holdApr, closeApr, signal };
   });
@@ -717,7 +486,7 @@ function renderPositions() {
         <th>持有年化</th><th>平仓年化</th><th>信号</th><th>操作</th>
       </tr></thead>
       <tbody>${rows.map(r => `<tr>
-        <td style="font-size:.7rem">${r.symbol}</td>
+        <td style="font-size:.7rem">${escapeText(r.symbol)}</td>
         <td>${r.sellPrice.toFixed(2)}</td>
         <td>${r.qty}</td>
         <td>${r.askPrice !== null ? r.askPrice.toFixed(2) : '<span style="color:var(--text2)">—</span>'}</td>
@@ -727,7 +496,7 @@ function renderPositions() {
         <td>${aprFmt(r.holdApr)}</td>
         <td>${aprFmt(r.closeApr)}</td>
         <td>${r.signal}</td>
-        <td><button class="btn-sm danger" onclick="deletePosition('${r.id}')">删除</button></td>
+        <td><button class="btn-sm danger" data-remove-position="${escapeText(r.id)}">删除</button></td>
       </tr>`).join('')}</tbody>
     </table>
     </div>
@@ -752,11 +521,6 @@ $$('.tab-btn').forEach(btn => {
 });
 
 // ── Combo coin pills ─────────────────────────────────────────────────────────
-$('#comboCoinGroup').addEventListener('click', (e) => {
-  const btn = e.target.closest('.pill');
-  if (!btn) return;
-  setCoinSync(btn.dataset.coin);
-});
 
 // ── Strategy pills ───────────────────────────────────────────────────────────
 $('#strategyGroup').addEventListener('click', (e) => {
@@ -1098,39 +862,38 @@ const comboHeaders = {
     {label:'Put Bid',key:'putBid'},{label:'Call Bid',key:'callBid'},
     {label:'总权利金',key:'totalPremium'},{label:'安全区间',key:null},
     {label:'安全距离%(下/上)',key:'safetyMin'},{label:'盈亏平衡',key:null},
-    {label:'组合APR',key:'apr'},{label:'60万U利润',key:'_profit'},
+    {label:'60万U利润',key:'_profit'},
   ],
   straddle: [
     {label:'行权价',key:'strike'},{label:'到期日',key:'expiry'},{label:'天数',key:'days'},
     {label:'Put Bid',key:'putBid'},{label:'Call Bid',key:'callBid'},
     {label:'总权利金',key:'totalPremium'},{label:'时间价值',key:'totalTV'},
     {label:'盈亏平衡(下/上)',key:null},
-    {label:'组合APR',key:'apr'},{label:'60万U利润',key:'_profit'},
+    {label:'60万U利润',key:'_profit'},
   ],
   ironCondor: [
     {label:'买P',key:'buyPutStrike'},{label:'卖P',key:'sellPutStrike'},
     {label:'卖C',key:'sellCallStrike'},{label:'买C',key:'buyCallStrike'},
     {label:'到期日',key:'expiry'},{label:'天数',key:'days'},
     {label:'净权利金',key:'netPremium'},{label:'最大亏损',key:'maxLoss'},
-    {label:'安全区间',key:'safetyMin'},{label:'组合APR',key:'apr'},{label:'60万U利润',key:'_profit'},
+    {label:'安全区间',key:'safetyMin'},{label:'60万U利润',key:'_profit'},
   ],
   bullPut: [
     {label:'卖P',key:'sellStrike'},{label:'买P',key:'buyStrike'},
     {label:'到期日',key:'expiry'},{label:'天数',key:'days'},
     {label:'净权利金',key:'netPremium'},{label:'最大亏损',key:'maxLoss'},
-    {label:'盈亏平衡',key:'breakeven'},{label:'组合APR',key:'apr'},{label:'60万U利润',key:'_profit'},
+    {label:'盈亏平衡',key:'breakeven'},{label:'60万U利润',key:'_profit'},
   ],
   bearCall: [
     {label:'卖C',key:'sellStrike'},{label:'买C',key:'buyStrike'},
     {label:'到期日',key:'expiry'},{label:'天数',key:'days'},
     {label:'净权利金',key:'netPremium'},{label:'最大亏损',key:'maxLoss'},
-    {label:'盈亏平衡',key:'breakeven'},{label:'组合APR',key:'apr'},{label:'60万U利润',key:'_profit'},
+    {label:'盈亏平衡',key:'breakeven'},{label:'60万U利润',key:'_profit'},
   ],
 };
 
 function renderCombo() {
   renderStrategyDesc();
-  if (!rawRows.length) return;
   const groups = prepareLegs();
 
   // Filter by days
@@ -1184,11 +947,11 @@ function sortCombos(arr) {
 }
 
 function renderComboThead() {
-  const headers = comboHeaders[currentStrategy] || [];
+  const headers = [{label:'组合年化',key:'apr'}, ...comboHeaders[currentStrategy]];
   $('#comboThead').innerHTML = '<tr>' + headers.map(h => {
     if (!h.key) return `<th>${h.label}</th>`;
     const arrow = comboSortKey === h.key ? (comboSortAsc ? ' ▲' : ' ▼') : '';
-    return `<th data-combo-sort="${h.key}" style="cursor:pointer">${h.label}<span class="arrow" style="font-size:.65rem;margin-left:3px">${arrow}</span></th>`;
+    return `<th data-combo-sort="${h.key}" aria-sort="${comboSortKey === h.key ? (comboSortAsc ? 'ascending' : 'descending') : 'none'}"><button type="button">${h.label}<span class="arrow" style="font-size:.65rem;margin-left:3px">${arrow}</span></button></th>`;
   }).join('') + '</tr>';
 }
 
@@ -1197,6 +960,7 @@ function renderComboTbody(combos, truncated, totalCount) {
     const profitTd = `<td style="color:var(--yellow)">${c._profit > 0 ? '$' + c._profit.toLocaleString() : '—'}</td>`;
     switch (currentStrategy) {
       case 'strangle': return `<tr>
+        <td class="yield-number">${(c.apr * 100).toFixed(1)}%</td>
         <td>${fmtStrike(c.putStrike)}</td>
         <td>${fmtStrike(c.callStrike)}</td>
         <td>${c.expiry}</td>
@@ -1207,10 +971,10 @@ function renderComboTbody(combos, truncated, totalCount) {
         <td>${fmtStrike(c.putStrike)} ~ ${fmtStrike(c.callStrike)}</td>
         <td style="color:var(--green)">${c.safetyLower.toFixed(1)}% / ${c.safetyUpper.toFixed(1)}%</td>
         <td style="color:var(--text2)">${fmtStrike(c.beLower)} ~ ${fmtStrike(c.beUpper)}</td>
-        <td style="color:var(--green);font-weight:600">${(c.apr * 100).toFixed(1)}%</td>
         ${profitTd}
       </tr>`;
       case 'straddle': return `<tr>
+        <td class="yield-number">${(c.apr * 100).toFixed(1)}%</td>
         <td>${fmtStrike(c.strike)}</td>
         <td>${c.expiry}</td>
         <td>${Math.ceil(c.days)}天</td>
@@ -1219,10 +983,10 @@ function renderComboTbody(combos, truncated, totalCount) {
         <td>${c.totalPremium.toFixed(2)}</td>
         <td style="color:var(--green)">${c.totalTV.toFixed(2)}</td>
         <td style="color:var(--text2)">${fmtStrike(c.beLower)} / ${fmtStrike(c.beUpper)}</td>
-        <td style="color:var(--green);font-weight:600">${(c.apr * 100).toFixed(1)}%</td>
         ${profitTd}
       </tr>`;
       case 'ironCondor': return `<tr>
+        <td class="yield-number">${(c.apr * 100).toFixed(1)}%</td>
         <td>${fmtStrike(c.buyPutStrike)}</td>
         <td>${fmtStrike(c.sellPutStrike)}</td>
         <td>${fmtStrike(c.sellCallStrike)}</td>
@@ -1232,10 +996,10 @@ function renderComboTbody(combos, truncated, totalCount) {
         <td style="color:var(--yellow)">${c.netPremium.toFixed(2)}</td>
         <td style="color:var(--red)">${c.maxLoss.toFixed(2)}</td>
         <td style="color:var(--green)">${fmtStrike(c.sellPutStrike)} ~ ${fmtStrike(c.sellCallStrike)}</td>
-        <td style="color:var(--green);font-weight:600">${(c.apr * 100).toFixed(1)}%</td>
         ${profitTd}
       </tr>`;
       case 'bullPut': return `<tr>
+        <td class="yield-number">${(c.apr * 100).toFixed(1)}%</td>
         <td>${fmtStrike(c.sellStrike)}</td>
         <td>${fmtStrike(c.buyStrike)}</td>
         <td>${c.expiry}</td>
@@ -1243,10 +1007,10 @@ function renderComboTbody(combos, truncated, totalCount) {
         <td style="color:var(--yellow)">${c.netPremium.toFixed(2)}</td>
         <td style="color:var(--red)">${c.maxLoss.toFixed(2)}</td>
         <td style="color:var(--text2)">${fmtStrike(c.breakeven)}</td>
-        <td style="color:var(--green);font-weight:600">${(c.apr * 100).toFixed(1)}%</td>
         ${profitTd}
       </tr>`;
       case 'bearCall': return `<tr>
+        <td class="yield-number">${(c.apr * 100).toFixed(1)}%</td>
         <td>${fmtStrike(c.sellStrike)}</td>
         <td>${fmtStrike(c.buyStrike)}</td>
         <td>${c.expiry}</td>
@@ -1254,7 +1018,6 @@ function renderComboTbody(combos, truncated, totalCount) {
         <td style="color:var(--yellow)">${c.netPremium.toFixed(2)}</td>
         <td style="color:var(--red)">${c.maxLoss.toFixed(2)}</td>
         <td style="color:var(--text2)">${fmtStrike(c.breakeven)}</td>
-        <td style="color:var(--green);font-weight:600">${(c.apr * 100).toFixed(1)}%</td>
         ${profitTd}
       </tr>`;
       default: return '';
@@ -1262,7 +1025,10 @@ function renderComboTbody(combos, truncated, totalCount) {
   }).join('');
 
   const noteEl = $('#comboTruncateNote');
-  if (truncated) {
+  if (!totalCount) {
+    noteEl.style.display = '';
+    noteEl.textContent = '当前条件下没有可比较的组合。';
+  } else if (truncated) {
     noteEl.style.display = '';
     noteEl.textContent = `共 ${totalCount} 条组合，仅显示前 200 条（按当前排序）`;
   } else {
@@ -1291,6 +1057,22 @@ $('#comboThead').addEventListener('click', (e) => {
 $('#posModal').addEventListener('click', function(e) {
   if (e.target === this) closeModal();
 });
-</script>
-</body>
-</html>
+
+$('#posContent').addEventListener('click', event => {
+  const button = event.target.closest('[data-remove-position]');
+  if (button) deletePosition(button.dataset.removePosition);
+});
+
+$('#prev').addEventListener('click', () => { contractPage--; render(); });
+$('#next').addEventListener('click', () => { contractPage++; render(); });
+$('#retryCrypto').addEventListener('click', loadData);
+function syncSelectionLabels() {
+  for (const button of $$('.pill-group .pill, .tab-bar .tab-btn, #btnAuto')) {
+    button.setAttribute('aria-pressed', String(button.classList.contains('active')));
+  }
+}
+syncSelectionLabels();
+document.addEventListener('click', event => {
+  if (event.target.closest('.pill-group, .tab-bar, #btnAuto')) syncSelectionLabels();
+});
+loadData();
