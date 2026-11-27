@@ -1,6 +1,5 @@
 // ── State ───────────────────────────────────────────────────────────────────
 let currentCoin = 'ETH';
-const CONTRACTS_PER_PAGE = 25;
 let contractPage = 0;
 let filterType = 'ALL';
 let filterDaysMin = 0;
@@ -296,14 +295,14 @@ function render() {
 
   // table
   const tbody = $('#tableBody');
-  const pages = Math.max(1, Math.ceil(rows.length / CONTRACTS_PER_PAGE));
+  const pages = Math.max(1, Math.ceil(rows.length / ROWS_PER_PAGE));
   contractPage = Math.min(contractPage, pages - 1);
   $('#rowPager').hidden = pages === 1;
   $('#page').textContent = (contractPage + 1) + ' / ' + pages;
   $('#prev').disabled = contractPage === 0;
   $('#next').disabled = contractPage === pages - 1;
-  const start = contractPage * CONTRACTS_PER_PAGE;
-  tbody.innerHTML = rows.slice(start, start + CONTRACTS_PER_PAGE).map(r => {
+  const start = contractPage * ROWS_PER_PAGE;
+  tbody.innerHTML = rows.slice(start, start + ROWS_PER_PAGE).map(r => {
     const mnClass = r.moneynessLabel.toLowerCase();
     const mnSign = r.moneyness >= 0 ? '+' : '';
     // PUT盈亏平衡低于现货=安全(绿)，CALL盈亏平衡高于现货=安全(绿)
@@ -1063,8 +1062,13 @@ $('#posContent').addEventListener('click', event => {
   if (button) deletePosition(button.dataset.removePosition);
 });
 
-$('#prev').addEventListener('click', () => { contractPage--; render(); });
-$('#next').addEventListener('click', () => { contractPage++; render(); });
+function changePage(step) {
+  contractPage += step;
+  render();
+  $('#optionsTable').parentElement.scrollTop = 0;
+}
+$('#prev').addEventListener('click', () => changePage(-1));
+$('#next').addEventListener('click', () => changePage(1));
 $('#retryCrypto').addEventListener('click', loadData);
 function syncSelectionLabels() {
   for (const button of $$('.pill-group .pill, .tab-bar .tab-btn, #btnAuto')) {

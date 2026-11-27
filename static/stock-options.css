@@ -8,19 +8,20 @@ button:disabled { opacity: .5; cursor: default; }
 .filter-group { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .filter-label { font-size: .75rem; color: var(--text2); flex: none; }
 #favorite[aria-pressed="true"] { color: var(--purple); }
-.advanced { position: relative; }
-.advanced summary { list-style-position: inside; }
+#moreFilters::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 2px 3px 8px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+#moreFilters[aria-expanded="true"]::after { transform: rotate(225deg); margin-bottom: 0; }
 .filter-body {
-  position: absolute; top: calc(100% + 4px); right: 0; z-index: 1;
-  width: 230px; border: 1px solid var(--border); border-radius: 8px;
-  background: var(--surface); padding: 16px; box-shadow: 0 8px 24px #0006;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px;
+  border-top: 1px solid var(--border); padding: 12px 16px;
 }
-.filter-body label, dialog label { display: block; margin-bottom: 8px; color: var(--text2); font-size: .8rem; }
+.filter-body label, dialog label { display: block; color: var(--text2); font-size: .8rem; }
+dialog label { margin-bottom: 8px; }
 .filter-body select, .filter-body input:not([type="checkbox"]), dialog select, dialog input[type="search"] {
   display: block; width: 100%; margin: 4px 0 8px; padding: 7px 10px; border-radius: 6px;
   border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit;
 }
 .check { display: flex !important; align-items: center; gap: 6px; }
+.filter-body select, .filter-body input:not([type="checkbox"]) { margin-bottom: 0; }
 input[type="checkbox"] { accent-color: var(--purple); }
 th button, .strike {
   font: inherit; color: inherit; background: transparent; border: none; cursor: pointer;
@@ -58,12 +59,10 @@ dialog button {
 .stock-item[aria-pressed=true] { border-color: var(--purple); }
 @media (max-width: 760px) {
 
-  .filters { position: relative; }
   .filter-group { flex-wrap: wrap; }
   #term { gap: 3px; }
 
-  .advanced { position: static; }
-  .filter-body { right: 0; top: 100%; }
+  .filter-body { display: grid; gap: 10px; padding: 12px 10px; }
   .extra { display: none; }
   .mobile-only:not([hidden]) { display: block !important; }
   td > .mobile-only:not(button), th .mobile-only { color: var(--text2); font-size: .68rem; margin-top: 3px; }

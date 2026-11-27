@@ -105,7 +105,7 @@ with sync_playwright() as p:
     expect(page.locator("#detailBody")).to_contain_text("被行权总收益率")
     page.locator("#closeDetail").click()
 
-    page.locator(".advanced summary").click()
+    page.get_by_role("button", name="更多筛选").click()
     page.locator("#fee").fill("")
     expect(page.locator("#rows tr")).to_have_count(0)
     expect(page.locator("#empty")).to_contain_text("有效")
@@ -115,7 +115,7 @@ with sync_playwright() as p:
     results(page)
     assert all(expiry.split("/")[0] in s for s in page.locator("#rows tr td:nth-child(3)").all_text_contents())
     page.locator("#expiration").select_option("all")
-    page.locator(".advanced summary").click()
+    page.get_by_role("button", name="更多筛选").click()
     page.locator('#term [data-value="30"]').click()
     results(page)
     for text in page.locator("#rows td:nth-child(5)").all_text_contents():

@@ -54,17 +54,15 @@
         </div>
       </div>
       <span class="spacer"></span>
-      <details class="advanced"><summary class="btn">更多筛选</summary>
-        <div class="filter-body">
-          <label>指定到期日（美东）<select id="expiration" disabled><option value="all">全部到期日</option></select></label>
-          <label>每张开仓费用（美元）<input id="fee" type="number" min="0" step="0.01" value="0.60"></label>
-          <label class="check"><input id="bidOnly" type="checkbox" checked>只看有效报价</label>
-        </div>
-      </details>
+      <button type="button" class="btn" id="moreFilters" aria-expanded="false" aria-controls="advancedFilters">更多筛选</button>
       <button class="btn" id="refresh">⟳ 刷新</button>
       <button class="btn" id="autoRefresh" aria-pressed="false" title="每轮行情完成后间隔 60 秒刷新">自动 OFF</button>
     </div>
-
+    <div id="advancedFilters" class="filter-body" hidden>
+      <label>指定到期日（美东）<select id="expiration" disabled><option value="all">全部到期日</option></select></label>
+      <label>每张开仓费用（美元）<input id="fee" type="number" min="0" step="0.01" value="0.60"></label>
+      <label class="check"><input id="bidOnly" type="checkbox" checked>只看有效报价</label>
+    </div>
 </details>
 <h2 class="table-heading">合约收益排行</h2>
     <div class="table-wrap">

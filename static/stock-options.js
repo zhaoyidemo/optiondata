@@ -4,7 +4,6 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;',
 const money = value => Number.isFinite(value) ? '$' + value.toLocaleString('en-US', {minimumFractionDigits:2,maximumFractionDigits:2}) : '—';
 const pct = value => Number.isFinite(value) ? (value * 100).toFixed(2) + '%' : '—';
 const num = value => Number.isFinite(value) ? value.toLocaleString('en-US',{maximumFractionDigits:2}) : '—';
-const PAGE_SIZE = 25, STOCK_PAGE_SIZE = 12;
 let stocks = [], selected = 'MSTR', strategy = 'PUT', ranking = null, detailVersion = 0;
 let stockPage = 0, page = 0, view = [];
 let term = 'all', moneyness = 'otm', sortKey = 'apr', sortAscending = false;
@@ -42,9 +41,10 @@ function renderStocks() {
     (!$('favoritesOnly').checked || favorites.has(s.symbol)) &&
     (s.symbol + ' ' + s.name).toLowerCase().includes(query));
   filtered.sort((a,b) => Number(favorites.has(b.symbol)) - Number(favorites.has(a.symbol)) || a.symbol.localeCompare(b.symbol));
-  const pages = Math.max(1, Math.ceil(filtered.length / STOCK_PAGE_SIZE));
+  const pages = Math.max(1, Math.ceil(filtered.length / ROWS_PER_PAGE));
   stockPage = Math.min(stockPage, pages - 1);
-  $('stocks').innerHTML = filtered.slice(stockPage * STOCK_PAGE_SIZE, (stockPage + 1) * STOCK_PAGE_SIZE)
+  $('stocks').scrollTop = 0;
+  $('stocks').innerHTML = filtered.slice(stockPage * ROWS_PER_PAGE, (stockPage + 1) * ROWS_PER_PAGE)
     .map(s => `<button class="stock-item" data-stock="${esc(s.symbol)}" aria-pressed="${selected===s.symbol}"><strong>${esc(s.symbol)}${favorites.has(s.symbol)?' · 已关注':''}</strong><span>${esc(s.name)}</span></button>`).join('') || '<p class="muted small">没有匹配的股票，可修改搜索或筛选条件。</p>';
   $('stockPage').textContent = `${stockPage+1} / ${pages} · ${filtered.length} 项`;
   $('stockPrev').disabled = stockPage === 0; $('stockNext').disabled = stockPage >= pages - 1;
@@ -249,7 +249,7 @@ function renderRows() {
   if (!$('bidOnly').checked) filtersLabel.push('含无效报价');
   if (!feeValid) filtersLabel.push('费用无效');
   else if (fee !== 0.6) filtersLabel.push('费用 ' + money(fee));
-  document.querySelector('.advanced summary').textContent = filtersLabel.join(' · ') || '更多筛选';
+  $('moreFilters').textContent = ['更多筛选', ...filtersLabel].join(' · ');
   const now = Date.now();
   view = [];
   if (ranking && feeValid) {
@@ -267,9 +267,9 @@ function renderRows() {
   }
   view.sort(compareRows);
   renderStats(view);
-  const pages = Math.max(1, Math.ceil(view.length / PAGE_SIZE));
+  const pages = Math.max(1, Math.ceil(view.length / ROWS_PER_PAGE));
   page = Math.min(page, pages - 1);
-  $('rows').innerHTML = view.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(row => {
+  $('rows').innerHTML = view.slice(page * ROWS_PER_PAGE, (page + 1) * ROWS_PER_PAGE).map(row => {
     const c = row.calc;
     const tone = c.apr > 0 ? ' positive' : c.apr < 0 ? ' negative' : '';
     const days = daysLabel(c.days);
@@ -389,7 +389,7 @@ function scheduleAutoRefresh() {
   clearTimeout(autoTimer);
   if (ranking?.loading || $('autoRefresh').getAttribute('aria-pressed') !== 'true') return;
   autoTimer = setTimeout(() => {
-    if (document.hidden || document.querySelector('dialog[open], .advanced[open]')) {
+    if (document.hidden || document.querySelector('dialog[open]') || !$('advancedFilters').hidden) {
       scheduleAutoRefresh();
     } else if (stocks.length) {
       selectStock(selected, true);
@@ -415,8 +415,18 @@ $('retryFailed').addEventListener('click', () => {
 $('retryCatalog').addEventListener('click',loadCatalog);
 $('stockPrev').addEventListener('click',()=>{stockPage--;renderStocks();});
 $('stockNext').addEventListener('click',()=>{stockPage++;renderStocks();});
-$('prev').addEventListener('click',()=>{page--;renderRows();});
-$('next').addEventListener('click',()=>{page++;renderRows();});
+function changePage(step) {
+  page += step;
+  renderRows();
+  $('yieldTable').parentElement.scrollTop = 0;
+}
+$('prev').addEventListener('click', () => changePage(-1));
+$('next').addEventListener('click', () => changePage(1));
+$('moreFilters').addEventListener('click', () => {
+  const panel = $('advancedFilters');
+  panel.hidden = !panel.hidden;
+  $('moreFilters').setAttribute('aria-expanded', String(!panel.hidden));
+});
 $('closeDetail').addEventListener('click',()=>{$('detail').close();++detailVersion;});
 $('detail').addEventListener('cancel',()=>{++detailVersion;});
 setInterval(()=>{if(!document.hidden) loadCatalog();},3600000);

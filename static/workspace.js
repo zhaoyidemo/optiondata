@@ -1,4 +1,5 @@
 'use strict';
+const ROWS_PER_PAGE = 100;
 (() => {
   const root = document.documentElement;
   const preference = matchMedia('(prefers-color-scheme: dark)');
