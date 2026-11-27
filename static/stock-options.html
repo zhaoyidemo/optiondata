@@ -4,69 +4,100 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>美股期权收益 — Optiondata</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/option-market.css">
   <link rel="stylesheet" href="/static/stock-options.css">
   <script defer src="/static/stock-options-math.js"></script>
   <script defer src="/static/stock-options.js"></script>
 </head>
 <body>
 <nav aria-label="主要导航" class="nav-bar">
-  <a href="/stock-options" aria-current="page">美股期权收益</a>
-  <a href="/options">币安期权行情</a>
-  <a href="/grid">永续网格优化</a>
+  <a class="nav-link active" href="/stock-options" aria-current="page">美股期权收益</a>
+  <a class="nav-link" href="/options">币安期权行情</a>
+  <a class="nav-link" href="/grid">永续网格优化</a>
 </nav>
 <main>
-  <header>
+  <header class="header">
     <h1>美股期权收益</h1>
-    <a id="official" href="https://www.binance.com/en/stocks/options/EQ_MSTR" target="_blank" rel="noopener noreferrer">币安行情 ↗</a>
+    <div class="spot"><span id="quoteSymbol">MSTR</span> 参考价 <b id="spot">—</b> <span id="fetchedAt"></span></div>
   </header>
-  <section class="quote-bar" aria-label="标的行情">
-    <div class="instrument">
-      <button id="chooseStock" aria-haspopup="dialog" aria-label="选择股票"><strong id="stockTitle">MSTR</strong> ▾</button>
-      <span id="stockName"></span>
+  <div class="status-bar loading" id="statusBar">
+    <span class="dot" aria-hidden="true"></span>
+    <span id="status" role="status">正在读取行情…</span><span id="market"></span>
+    <button class="btn" id="retryFailed" hidden>重试失败期限</button>
+  </div>
+  <section aria-label="卖方收益排行">
+    <div class="tab-bar" id="strategy" role="group" aria-label="卖出策略">
+      <button class="tab-btn" data-strategy="PUT" aria-pressed="true">现金担保卖 PUT</button>
+      <button class="tab-btn" data-strategy="CALL" aria-pressed="false">持股备兑 CALL</button>
     </div>
-    <span class="spot-label">参考价 <strong id="spot">—</strong></span>
-    <button id="favorite" aria-pressed="false">关注</button>
-    <button id="refresh">刷新行情</button>
-  </section>
-
-  <section aria-labelledby="rankTitle">
-    <div class="rank-heading"><h2 id="rankTitle">卖出收益排行</h2><span id="resultCount"></span></div>
-    <div class="toolbar">
-      <div class="pills" role="group" aria-label="卖出策略" id="strategy">
-        <button data-strategy="PUT" aria-pressed="true">卖 PUT</button>
-        <button data-strategy="CALL" aria-pressed="false">备兑 CALL</button>
+    <div class="filters">
+      <div class="filter-group">
+        <span class="filter-label">股票</span>
+        <button class="pill active" id="chooseStock" aria-haspopup="dialog"><span id="stockTitle">MSTR</span> ▾</button>
+        <button class="btn" id="favorite" aria-pressed="false">关注</button>
       </div>
-      <label>期限
-        <select id="term">
-          <option value="all">全部期限</option><option value="week">7 天内</option>
-          <option value="month">7–30 天</option><option value="long">30 天以上</option>
-        </select>
-      </label>
-      <label>排序
-        <select id="sort">
-          <option value="apr">年化从高到低</option><option value="yield">期间收益从高到低</option>
-          <option value="distance">距现价最近</option><option value="strike">行权价从低到高</option>
-        </select>
-      </label>
-      <details class="filters"><summary>更多筛选</summary>
+      <div class="filter-group">
+        <span class="filter-label" id="termLabel">期限</span>
+        <div class="pill-group" id="term" role="group" aria-labelledby="termLabel">
+          <button class="pill" data-value="all" aria-pressed="true">全部</button>
+          <button class="pill" data-value="3" aria-pressed="false">0–3天</button>
+          <button class="pill" data-value="7" aria-pressed="false">3–7天</button>
+          <button class="pill" data-value="14" aria-pressed="false">7–14天</button>
+          <button class="pill" data-value="30" aria-pressed="false">14–30天</button>
+          <button class="pill" data-value="90" aria-pressed="false">30–90天</button>
+          <button class="pill" data-value="long" aria-pressed="false">90天以上</button>
+        </div>
+      </div>
+      <div class="filter-group">
+        <span class="filter-label" id="valueLabel">价值</span>
+        <div class="pill-group" id="moneyness" role="group" aria-labelledby="valueLabel">
+          <button class="pill" data-value="all" aria-pressed="false">全部</button>
+          <button class="pill" data-value="otm" aria-pressed="true">虚值</button>
+          <button class="pill" data-value="itm" aria-pressed="false">实值</button>
+        </div>
+      </div>
+      <span class="spacer"></span>
+      <details class="advanced"><summary class="btn">更多筛选</summary>
         <div class="filter-body">
           <label>指定到期日（美东）<select id="expiration" disabled><option value="all">全部到期日</option></select></label>
           <label>每张开仓费用（美元）<input id="fee" type="number" min="0" step="0.01" value="0.60"></label>
-          <label class="check"><input id="otmOnly" type="checkbox" checked>只看虚值</label>
           <label class="check"><input id="bidOnly" type="checkbox" checked>只看有效报价</label>
         </div>
       </details>
+      <button class="btn" id="refresh">⟳ 刷新</button>
+      <button class="btn" id="autoRefresh" aria-pressed="false" title="每轮行情完成后间隔 60 秒刷新">自动 OFF</button>
     </div>
-    <div class="load-info"><span id="status" role="status" aria-live="polite">正在读取行情…</span><button id="retryFailed" hidden>重试失败期限</button></div>
-    <p class="snapshot"><span id="market"></span> <span id="fetchedAt"></span></p>
+    <div class="stats" aria-label="当前筛选的合约统计">
+      <div class="stat-card"><div class="label">最高单利年化</div><div class="value green" id="bestApr">—</div></div>
+      <div class="stat-card"><div class="label">最高期间收益率</div><div class="value yellow" id="bestYield">—</div></div>
+      <div class="stat-card"><div class="label">符合条件的合约</div><div class="value purple" id="resultCount">—</div></div>
+      <div class="stat-card"><div class="label">最近到期</div><div class="value blue" id="nearest">—</div></div>
+      <div class="stat-card"><div class="label">股票参考价</div><div class="value green" id="statSpot">—</div></div>
+    </div>
     <div class="table-wrap">
-      <table aria-label="卖出期权收益排行">
-        <thead><tr><th>单利年化</th><th>期间收益率</th><th>到期日<span>剩余时间</span></th><th>行权价<span>距现价</span></th><th class="extra">净权利金 / 张</th><th class="extra">占用资金 / 张</th><th class="extra">Bid / Ask</th></tr></thead>
+      <table aria-label="卖出期权收益排行" id="yieldTable">
+        <thead>
+          <tr>
+            <th scope="col" aria-sort="descending"><button type="button" data-sort="apr">卖出年化<span aria-hidden="true" class="arrow"> ▼</span></button></th>
+            <th scope="col"><button type="button" data-sort="yield">期间收益率<span aria-hidden="true" class="arrow"></span></button></th>
+            <th scope="col"><button type="button" data-sort="expiry">到期日<span aria-hidden="true" class="arrow"></span></button></th>
+            <th scope="col"><button type="button" data-sort="strike">行权价<span aria-hidden="true" class="arrow"></span></button><span class="mobile-only"><button type="button" data-sort="distance">距现价<span aria-hidden="true" class="arrow"></span></button></span></th>
+            <th scope="col" class="extra"><button type="button" data-sort="days">天数<span aria-hidden="true" class="arrow"></span></button></th>
+            <th scope="col" class="extra"><button type="button" data-sort="distance">距现价<span aria-hidden="true" class="arrow"></span></button></th>
+            <th scope="col" class="extra"><button type="button" data-sort="bid">Bid<span aria-hidden="true" class="arrow"></span></button></th>
+            <th scope="col" class="extra"><button type="button" data-sort="ask">Ask<span aria-hidden="true" class="arrow"></span></button></th>
+            <th scope="col" class="extra"><button type="button" data-sort="net">净权利金 / 张<span aria-hidden="true" class="arrow"></span></button></th>
+            <th scope="col" class="extra"><button type="button" data-sort="capital">占用资金 / 张<span aria-hidden="true" class="arrow"></span></button></th>
+            <th class="extra" scope="col">操作</th>
+          </tr>
+        </thead>
         <tbody id="rows"></tbody>
       </table>
       <p id="empty" class="empty">正在读取行情…</p>
     </div>
-    <div class="pager" id="rowPager" hidden><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div>
+    <div class="pager" id="rowPager" hidden><button class="btn" id="prev">上一页</button><span id="page"></span><button class="btn" id="next">下一页</button></div>
   </section>
   <details class="methodology"><summary>收益怎么算？</summary>
       <p>净权利金 = Bid × 合约乘数 − 每张预估开仓费用。费用默认 $0.60，仅作估算；请按实际佣金与其他开仓费用调整，不包含未来平仓、行权或换汇费用。</p>
@@ -85,6 +116,7 @@
     <div id="stocks" class="stock-list"></div>
     <div class="pager"><button id="stockPrev" aria-label="上一页股票">上一页</button><span id="stockPage" class="small"></span><button id="stockNext" aria-label="下一页股票">下一页</button></div>
 
+  <a id="official" href="https://www.binance.com/en/stocks/options/EQ_MSTR" target="_blank" rel="noopener noreferrer">在币安查看所选股票 ↗</a>
   <button id="closeCatalog">关闭</button>
 </dialog>
 <dialog id="detail" aria-labelledby="detailTitle"><div class="section-title"><h2 id="detailTitle">合约详情</h2><button id="closeDetail">关闭</button></div><div id="detailBody"></div></dialog>

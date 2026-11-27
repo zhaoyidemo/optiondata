@@ -7,6 +7,8 @@ const num = value => Number.isFinite(value) ? value.toLocaleString('en-US',{maxi
 const PAGE_SIZE = 25, STOCK_PAGE_SIZE = 12;
 let stocks = [], selected = 'MSTR', strategy = 'PUT', ranking = null, detailVersion = 0;
 let stockPage = 0, page = 0, view = [];
+let term = 'all', moneyness = 'otm', sortKey = 'apr', sortAscending = false;
+let autoTimer;
 let favorites;
 try { const saved = JSON.parse(localStorage.getItem('equityFavorites') || '["MSTR"]'); favorites = new Set(Array.isArray(saved) ? saved.filter(x=>typeof x==='string') : ['MSTR']); }
 catch { favorites = new Set(['MSTR']); }
@@ -30,7 +32,8 @@ async function api(action, params = {}, signal) {
 
 function status(message, error = false) {
   $('status').textContent = message;
-  $('status').className = error ? 'error' : '';
+  const state = error ? 'err' : ranking?.loading ? 'loading' : 'ok';
+  $('statusBar').className = 'status-bar ' + state;
 }
 
 function renderStocks() {
@@ -86,7 +89,8 @@ async function selectStock(symbol, keepExpiry = false) {
   const stock = stocks.find(item => item.symbol === symbol);
   if (stock && $('assetType').value !== 'ALL') $('assetType').value = stock.type;
   $('stockTitle').textContent = symbol;
-  $('stockName').textContent = stock?.name || '';
+  $('quoteSymbol').textContent = symbol;
+  $('chooseStock').title = stock?.name || symbol;
   $('chooseStock').setAttribute('aria-label', symbol + '，选择股票');
   $('official').href = 'https://www.binance.com/en/stocks/options/' + encodeURIComponent(stock?.assetCode || 'EQ_' + symbol);
   history.replaceState(null, '', '/stock-options?symbol=' + encodeURIComponent(symbol));
@@ -173,6 +177,7 @@ function renderRanking() {
   status(message, !!run.error || (!run.loading && failed > 0));
   $('retryFailed').hidden = run.loading || !failed;
   $('refresh').disabled = run.loading;
+  scheduleAutoRefresh();
 
   if (loaded) {
     const chains = Array.from(run.chains.values());
@@ -180,20 +185,55 @@ function renderRanking() {
     const earliest = Math.min(...chains.map(c => c.fetchedAt));
     const time = ms => new Date(ms).toLocaleTimeString('zh-CN', {hour12:false});
     const start = time(earliest), end = time(newest.fetchedAt);
-    $('fetchedAt').textContent = '本地读取 ' + (start === end ? end : start + '–' + end);
+    $('fetchedAt').textContent = ' · 本地读取 ' + (start === end ? end : start + '–' + end);
     const phase = newest.market.phase;
-    $('market').textContent = phase === 'MARKET_OPEN' ? '常规交易时段 ·' :
-      phase === 'UNKNOWN' ? '交易时段未知 · 报价快照 ·' : '非交易时段 · 报价快照 ·';
+    $('market').textContent = phase === 'MARKET_OPEN' ? '常规交易时段' :
+      phase === 'UNKNOWN' ? '交易时段未知 · 报价快照' : '非交易时段 · 报价快照';
   }
   renderRows();
 }
 
-function inTerm(days, term) {
+const termRanges = { '3':[0,3], '7':[3,7], '14':[7,14], '30':[14,30], '90':[30,90], long:[90,Infinity] };
+
+function matchesTerm(days) {
   if (term === 'all') return true;
-  if (days === null || days <= 0) return false;
-  if (term === 'week') return days <= 7;
-  if (term === 'month') return days > 7 && days <= 30;
-  return days > 30;
+  const [min, max] = termRanges[term];
+  return days !== null && days > min && days <= max;
+}
+
+function sortValue(row, key) {
+  if (key === 'expiry') return row.expiration;
+  if (key === 'distance') return row.calc.otm === null ? null : Math.abs(row.calc.otm);
+  return row.calc[key] ?? row[key] ?? null;
+}
+
+function compareRows(a, b) {
+  const left = sortValue(a, sortKey), right = sortValue(b, sortKey);
+  if (left === null || right === null) return Number(left === null) - Number(right === null);
+  if (left !== right) return (left > right ? 1 : -1) * (sortAscending ? 1 : -1);
+  return a.expiration.localeCompare(b.expiration) || a.symbol.localeCompare(b.symbol);
+}
+
+function daysLabel(days) {
+  if (days === null) return '—';
+  if (days <= 0) return '已到期';
+  return days < 1 ? '不足 1 天' : num(days) + ' 天';
+}
+
+function renderStats(rows) {
+  let bestApr = null, bestYield = null, nearest = null;
+  for (const {calc} of rows) {
+    if (calc.apr !== null && (bestApr === null || calc.apr > bestApr)) bestApr = calc.apr;
+    if (calc.yield !== null && (bestYield === null || calc.yield > bestYield)) bestYield = calc.yield;
+    if (calc.days > 0 && (nearest === null || calc.days < nearest)) nearest = calc.days;
+  }
+  $('bestApr').textContent = pct(bestApr);
+  $('bestApr').classList.toggle('negative', bestApr < 0);
+  $('bestYield').textContent = pct(bestYield);
+  $('bestYield').classList.toggle('negative', bestYield < 0);
+  $('nearest').textContent = daysLabel(nearest);
+  $('statSpot').textContent = money(ranking?.overview?.price);
+  $('resultCount').textContent = ranking?.chains.size ? num(rows.length) : '—';
 }
 
 function renderRows() {
@@ -201,7 +241,13 @@ function renderRows() {
   const feeValid = Number.isFinite(fee) && fee >= 0;
   $('fee').setCustomValidity(feeValid ? '' : '请输入不小于 0 的费用。');
   $('fee').setAttribute('aria-invalid', String(!feeValid));
-  const term = $('term').value, expiry = $('expiration').value;
+  const expiry = $('expiration').value;
+  const filtersLabel = [];
+  if (expiry !== 'all') filtersLabel.push($('expiration').selectedOptions[0].textContent);
+  if (!$('bidOnly').checked) filtersLabel.push('含无效报价');
+  if (!feeValid) filtersLabel.push('费用无效');
+  else if (fee !== 0.6) filtersLabel.push('费用 ' + money(fee));
+  document.querySelector('.advanced summary').textContent = filtersLabel.join(' · ') || '更多筛选';
   const now = Date.now();
   view = [];
   if (ranking && feeValid) {
@@ -210,42 +256,38 @@ function renderRows() {
       for (const row of chain.rows) {
         if (row.type !== strategy) continue;
         const calc = EquityMath.calculate(row, ranking.overview.price, fee, now);
-        if (!inTerm(calc.days, term) || ($('otmOnly').checked && !(calc.otm > 0)) ||
+        if (!matchesTerm(calc.days) || (moneyness === 'otm' && !(calc.otm > 0)) ||
+            (moneyness === 'itm' && !(calc.otm < 0)) ||
             ($('bidOnly').checked && !calc.eligible)) continue;
         view.push({...row, calc, expiration: chain.expiration});
       }
     }
   }
-  const sort = $('sort').value;
-  view.sort((a, b) => {
-    const distance = Math.abs(a.calc.otm ?? Infinity) - Math.abs(b.calc.otm ?? Infinity);
-    if (sort === 'distance') return distance || a.expiration.localeCompare(b.expiration);
-    if (sort === 'strike') return (a.strike ?? Infinity) - (b.strike ?? Infinity) || a.expiration.localeCompare(b.expiration);
-    return ((b.calc[sort] ?? -Infinity) - (a.calc[sort] ?? -Infinity)) ||
-      distance || a.expiration.localeCompare(b.expiration) || a.symbol.localeCompare(b.symbol);
-  });
+  view.sort(compareRows);
+  renderStats(view);
   const pages = Math.max(1, Math.ceil(view.length / PAGE_SIZE));
   page = Math.min(page, pages - 1);
   $('rows').innerHTML = view.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(row => {
     const c = row.calc;
     const tone = c.apr > 0 ? ' positive' : c.apr < 0 ? ' negative' : '';
-    const days = c.days === null ? '—' : c.days <= 0 ? '已到期' : c.days < 1 ? '不足 1 天' : num(c.days) + ' 天';
-    const distance = c.otm === null ? '—' : pct(Math.abs(c.otm)) + (c.otm > 0 ? ' 虚值' : c.otm < 0 ? ' 实值' : ' 平值');
+    const days = daysLabel(c.days);
+    const distance = c.otm === null ? '—' : (c.otm > 0 ? '+' : '') + pct(c.otm);
+    const tag = c.otm === null ? '' : c.otm > 0 ? 'otm' : c.otm < 0 ? 'itm' : 'atm';
+    const detail = `data-detail="${esc(row.symbol)}" aria-label="${esc(row.symbol)} 合约详情"`;
     return `<tr>
       <td><strong class="apr${tone}">${pct(c.apr)}</strong></td>
       <td>${pct(c.yield)}</td>
-      <td>${esc(row.expiration)}<span>${days}</span></td>
-      <td><button class="strike" data-detail="${esc(row.symbol)}" aria-label="${esc(row.symbol)} 合约详情">${money(row.strike)}</button>
-        <span>${distance}${row.adjusted ? ' · 调整' : ''}</span></td>
+      <td>${esc(row.expiration)}<span class="mobile-only">${days}</span></td>
+      <td><span class="extra">${money(row.strike)}</span><button class="strike mobile-only" ${detail}>${money(row.strike)}</button>
+        <span class="mobile-only"><span class="tag ${tag}">${distance}</span></span>${row.adjusted ? ' · 调整' : ''}</td>
+      <td class="extra">${days}</td>
+      <td class="extra"><span class="tag ${tag}">${distance}</span></td>
+      <td class="extra">${money(row.bid)}</td><td class="extra">${money(row.ask)}</td>
       <td class="extra">${money(c.net)}</td>
-      <td class="extra">${money(c.capital)}<span>${row.type === 'CALL' ? num(row.multiplier) + ' 股市值' : '现金担保'}</span></td>
-      <td class="extra">${money(row.bid)} / ${money(row.ask)}</td>
+      <td class="extra" title="${row.type === 'CALL' ? num(row.multiplier) + ' 股市值' : '现金担保'}">${money(c.capital)}</td>
+      <td class="extra"><button class="btn-open" ${detail}>详情</button></td>
     </tr>`;
   }).join('');
-  const scope = [$('otmOnly').checked ? '仅虚值' : '全部行权价'];
-  if ($('bidOnly').checked) scope.push('有效报价');
-  if (expiry !== 'all') scope.push($('expiration').selectedOptions[0].textContent);
-  $('resultCount').textContent = view.length + ' 个合约 · ' + scope.join(' · ');
   $('empty').hidden = view.length > 0;
   let empty = '当前条件没有合约，可调整期限或筛选条件。';
   if (!feeValid) empty = '请输入有效的每张开仓费用（不小于 0）。';
@@ -290,7 +332,7 @@ async function showDetail(optionSymbol) {
 $('stocks').addEventListener('click',e=>{const b=e.target.closest('[data-stock]'); if(b) selectStock(b.dataset.stock);});
 $('rows').addEventListener('click',e=>{const b=e.target.closest('[data-detail]'); if(b) showDetail(b.dataset.detail);});
 for(const id of ['search','assetType','favoritesOnly']) $(id).addEventListener(id==='search'?'input':'change',()=>{stockPage=0;renderStocks();});
-for(const id of ['term','expiration','otmOnly','bidOnly','sort','fee']) $(id).addEventListener(id==='fee'?'input':'change',()=>{page=0;renderRows();});
+for(const id of ['expiration','bidOnly','fee']) $(id).addEventListener(id==='fee'?'input':'change',()=>{page=0;renderRows();});
 $('favorite').addEventListener('click',()=>{favorites.has(selected)?favorites.delete(selected):favorites.add(selected);try{localStorage.setItem('equityFavorites',JSON.stringify([...favorites]));}catch{status('浏览器无法保存关注列表，本次会话仍可使用。');}renderStocks();});
 $('chooseStock').addEventListener('click', () => { $('catalogDialog').showModal(); $('search').focus(); });
 $('closeCatalog').addEventListener('click', () => $('catalogDialog').close());
@@ -303,6 +345,64 @@ $('strategy').addEventListener('click', event => {
   }
   page = 0;
   renderRows();
+});
+for (const id of ['term', 'moneyness']) {
+  $(id).addEventListener('click', event => {
+    const button = event.target.closest('[data-value]');
+    if (!button) return;
+    for (const option of $(id).querySelectorAll('button')) {
+      option.setAttribute('aria-pressed', String(option === button));
+    }
+    if (id === 'term') term = button.dataset.value;
+    else moneyness = button.dataset.value;
+    page = 0;
+    renderRows();
+  });
+}
+
+function updateSortHeaders() {
+  for (const th of $('yieldTable').tHead.querySelectorAll('th')) {
+    th.removeAttribute('aria-sort');
+    for (const control of th.querySelectorAll('[data-sort]')) {
+      const active = control.dataset.sort === sortKey;
+      control.querySelector('.arrow').textContent = active ? (sortAscending ? ' ▲' : ' ▼') : '';
+      if (active && control.getClientRects().length) th.setAttribute('aria-sort', sortAscending ? 'ascending' : 'descending');
+    }
+  }
+}
+
+matchMedia('(max-width: 760px)').addEventListener('change', updateSortHeaders);
+$('yieldTable').tHead.addEventListener('click', event => {
+  const button = event.target.closest('[data-sort]') || event.target.closest('th')?.querySelector('[data-sort]');
+  if (!button) return;
+  const key = button.dataset.sort;
+  sortAscending = key === sortKey ? !sortAscending : ['strike', 'distance', 'expiry', 'days'].includes(key);
+  sortKey = key;
+  updateSortHeaders();
+  page = 0;
+  renderRows();
+});
+
+function scheduleAutoRefresh() {
+  clearTimeout(autoTimer);
+  if (ranking?.loading || $('autoRefresh').getAttribute('aria-pressed') !== 'true') return;
+  autoTimer = setTimeout(() => {
+    if (document.hidden || document.querySelector('dialog[open], .advanced[open]')) {
+      scheduleAutoRefresh();
+    } else if (stocks.length) {
+      selectStock(selected, true);
+    } else {
+      loadCatalog().finally(scheduleAutoRefresh);
+    }
+  }, 60000);
+}
+$('autoRefresh').addEventListener('click', () => {
+  const button = $('autoRefresh');
+  const enabled = button.getAttribute('aria-pressed') !== 'true';
+  button.setAttribute('aria-pressed', String(enabled));
+  button.classList.toggle('active', enabled);
+  button.textContent = enabled ? '自动 ON' : '自动 OFF';
+  scheduleAutoRefresh();
 });
 $('refresh').addEventListener('click', () => stocks.length ? selectStock(selected, true) : loadCatalog());
 $('retryFailed').addEventListener('click', () => {
