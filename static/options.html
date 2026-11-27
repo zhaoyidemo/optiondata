@@ -217,9 +217,7 @@ tr:hover{background:#ffffff06}
 <!-- Navigation -->
 <nav class="nav-bar">
   <a class="nav-link" href="/stock-options">美股期权收益</a>
-  <a class="nav-link" href="/">双币对比</a>
   <a class="nav-link active" href="/options">币安期权行情</a>
-  <a class="nav-link" href="/deribit">Deribit期权行情</a>
   <a class="nav-link" href="/grid">&#27704;&#32493;&#32593;&#26684;&#20248;&#21270;</a>
 </nav>
 
@@ -718,6 +716,11 @@ function savePositions(positions) {
   localStorage.setItem('positions', JSON.stringify(positions));
 }
 
+// Older Binance records in the shared store have no source field.
+function isBinancePosition(position) {
+  return !position.source || position.source === 'binance';
+}
+
 function parseExpiryFromSymbol(symbol) {
   const parts = symbol.split('-');
   if (parts.length < 3) return null;
@@ -731,7 +734,7 @@ function parseCoinFromSymbol(symbol) {
 }
 
 async function loadMissingTickers() {
-  const positions = getPositions();
+  const positions = getPositions().filter(isBinancePosition);
   const neededCoins = new Set();
   positions.forEach(p => {
     const coin = parseCoinFromSymbol(p.symbol);
@@ -780,12 +783,12 @@ function savePosition() {
 
 function deletePosition(id) {
   if (!confirm('确定删除此持仓记录？')) return;
-  savePositions(getPositions().filter(p => p.id !== id));
+  savePositions(getPositions().filter(p => p.id !== id || !isBinancePosition(p)));
   renderPositions();
 }
 
 function renderPositions() {
-  const positions = getPositions();
+  const positions = getPositions().filter(isBinancePosition);
   $('#posCount').textContent = positions.length;
   const contentEl = $('#posContent');
 
